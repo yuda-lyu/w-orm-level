@@ -8,6 +8,24 @@ An operator for level in nodejs.
 [![npm download](https://img.shields.io/npm/dm/w-orm-level.svg)](https://npmjs.org/package/w-orm-level) 
 [![jsdelivr download](https://img.shields.io/jsdelivr/npm/hm/w-orm-level.svg)](https://www.jsdelivr.com/package/npm/w-orm-level)
 
+## 定位
+以LevelDB為後端之w-orm系列資料庫操作套件
+
+## 何時用 / 不適用
+- 適用:單一 Node.js 程序要有內嵌於本機資料夾、免架設資料庫伺服器之資料庫
+- 適用:想以 w-orm 系列共用之函數(增、查、改、刪)存取 JSON 文件,日後可換其他 w-orm 後端(主鍵欄位與各後端差異仍須自行處理)
+- 不適用:多個程序同時開啟同一資料表(LevelDB 對該表之資料夾 `url/db/cl` 為獨佔鎖);須多程序讀取請用 w-orm-lmdb,須多程序寫入請用 w-orm-mongodb、w-orm-postgresql 或 w-orm-reladb
+- 不適用:大量數據之頻繁條件查詢(`select` 逐筆讀出全表於記憶體過濾,無索引),請改用 w-orm-reladb、w-orm-postgresql 或 w-orm-mongodb
+
+## API 一覽
+<!-- wpt:api:start files=WOrmLevel.mjs -->
+
+| 名稱 | 參數 | 說明 |
+| --- | --- | --- |
+| WOrmLevel | [opt], [opt.url], [opt.db], [opt.cl], [opt.useCache], [opt.autoGenPk], [opt.logDetail], [opt.funLog] | 操作資料庫(Level) |
+
+<!-- wpt:api:end -->
+
 ## Keypoint
 
 level 無條件寫入、無比較並交換亦無交易，故 `insert` 的「檢查主鍵不存在與寫入」與 `save` 的「查找主鍵與更新或插入」，其原子性由本套件自行提供，且跨行程併發無法支援。
@@ -171,14 +189,34 @@ let wo2 = WOrm({ url: './_db', db: 'worm', cl: 'users', funLog: (label, safe, de
 - 改為「未帶」(主鍵只認自有可列舉之資料屬性，w-orm 系列全族規則)：`insert`、`insertBulk`、`save`、`del` 收到列之 `id` 為**繼承**(原型鏈上；類別 getter、`Object.create({ id })`、凍結之原型等)或自有不可列舉者，原本把繼承值當主鍵——以繼承值為鍵寫入**無 `id` 欄之列**(主鍵遺失)，或與庫內同值之既有列衝突：`insert` 靜默跳過(`nInserted: 0`)、`insertBulk` 整批 reject(`can not insertBulk by existed id[...]`)、`save` 覆寫該既有列(`nModified: 1`)、`del` **刪除**該既有列(`nDeleted: 1`)——現視為未帶：`autoGenPk` 為 `true`(預設)時補新主鍵(自有可列舉之屬性)、為 `false` 時以 `can not <入口> by data[<k>] without valid id when autoGenPk is false` 整批 reject，`del` 該筆 `ok: 0` 並附 `invalid id: not a string at [data[<k>].id]`、不刪任何列。繼承值為數字、物件(原本 `insert`／`insertBulk` reject、`save` 該筆 `ok: 0` 為 `not a string`)者同改為未帶；經原型存取器讀出之 `id`，其回傳值(含原本拒收之不可讀值)不再被探測或使用，補主鍵不再執行原型上之 setter。依賴「繼承之 `id` 當主鍵」者須改為自有可列舉之 `id`(如 `Object.assign({}, row)`、以 `{ ...row, id }` 展開)。見上節「主鍵之未帶與給了」。
 - 修正(主鍵為 `Object.prototype` 成員名)：主鍵為 `constructor`、`toString`、`valueOf`、`hasOwnProperty`、`__proto__` 等時，原本 `insert` 回 `{ n: 1, nInserted: 0, ok: 1 }` 而靜默不寫入，`insertBulk` 誤報 `can not insertBulk by existed id[...]`，`save` 回 `nModified: 1`(實為新增)，`del` 回 `nDeleted: 1`(實未刪除任何一列)；以 `__proto__` 為主鍵之紀錄其欄位名還會被誤認為其他主鍵(同批之後筆被判已存在，`save` 時以該欄位值為現值合併而寫入損毀之紀錄)；現主鍵存在與否以 `Map` 判定，與一般字串主鍵行為相同。
 
-## Documentation
-To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-orm-level/WOrm.html).
-
 ## Installation
 
 ### Using npm(ES6 module):
 ```alias
 npm i w-orm-level
+```
+
+## 用法
+
+以下於本機建立 `./_db` 資料夾,免任何前置服務。實例之方法為 `select(find)`、`selectByPk(pk)`、`insert(data, option)`、`insertBulk(data)`、`save(data, option)`、`del(data)`、`delAll(find)`、`close()`,並發出 `change`、`error` 事件。
+
+```js
+import WOrm from 'w-orm-level'
+
+let wo = WOrm({ url: './_db', db: 'worm', cl: 'users' })
+
+console.log(await wo.insert([{ id: 'peter', value: 123 }, { id: 'rosemary', value: 456 }]))
+// => { n: 2, nInserted: 2, ok: 1 }
+console.log(await wo.selectByPk('peter'))
+// => { id: 'peter', value: 123 }
+console.log(await wo.select({ value: { $gt: 200 } }))
+// => [ { id: 'rosemary', value: 456 } ]
+console.log(await wo.save({ id: 'peter', value: 321 }))
+// => [ { n: 1, nInserted: 0, nModified: 1, ok: 1 } ]
+console.log(await wo.del([{ id: 'peter' }, { id: 'rosemary' }]))
+// => [ { n: 1, nDeleted: 1, ok: 1 }, { n: 1, nDeleted: 1, ok: 1 } ]
+
+await wo.close() //用畢關閉, 方能令該資料夾再被開啟
 ```
 
 #### Example for collection
@@ -449,3 +487,6 @@ test()
 // change delAll
 // delAll(find) then { n: 1, nDeleted: 1, ok: 1 }
 ```
+
+## Documentation
+To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-orm-level/WOrm.html).

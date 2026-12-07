@@ -1,14 +1,15 @@
 {
   "name": "w-orm-level",
-  "version": "1.0.96",
+  "version": "1.0.97",
+  "description": "以LevelDB為後端之w-orm系列資料庫操作套件",
   "main": "dist/w-orm-level.umd.js",
   "dependencies": {
     "level": "^10.0.0",
     "mingo": "^7.2.7",
-    "wsemi": "^1.9.106"
+    "wsemi": "^1.9.107"
   },
   "devDependencies": {
-    "w-package-tools": "^1.1.36"
+    "w-package-tools": "^1.1.37"
   },
   "scripts": {
     "test": "mocha --parallel \"test/*.test.mjs\" --timeout 180000",
@@ -24,7 +25,13 @@
     "operator",
     "level",
     "ORM",
-    "nodejs"
+    "nodejs",
+    "leveldb",
+    "database",
+    "CRUD",
+    "key-value",
+    "資料庫",
+    "內嵌資料庫"
   ],
   "author": "yuda-lyu(semisphere)",
   "license": "MIT"
