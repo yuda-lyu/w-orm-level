@@ -1,12 +1,12 @@
 {
   "name": "w-orm-level",
-  "version": "1.0.99",
+  "version": "1.0.100",
   "description": "以LevelDB為後端之w-orm系列資料庫操作套件",
   "main": "dist/w-orm-level.umd.js",
   "dependencies": {
     "level": "^10.0.0",
     "mingo": "^7.2.7",
-    "wsemi": "^1.9.109"
+    "wsemi": "^1.9.110"
   },
   "devDependencies": {
     "w-package-tools": "^1.1.40"
