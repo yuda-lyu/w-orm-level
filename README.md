@@ -149,7 +149,7 @@ change handler threw { mode: 'insert', errType: 'Error' }
 - 不含資料值、主鍵、使用者識別、錯誤訊息、堆疊與路徑；摘要與拷貝皆不執行拋出值上的存取器。
 - **資料庫位置視同連線字串**：`opt.url`、`opt.db`、`opt.cl` 組成的儲存位址(及其絕對路徑、正反斜線形式)與 `opt.url`，不進預設輸出(預設不含細節)；`logDetail` 與 `funLog` 的細節中若出現(例如後端 I/O 錯誤訊息 `IO error: <位址>/000005.ldb` 經訂閱函數轉拋)，屬性值、屬性鍵、Symbol 描述與堆疊內的該段皆以 `***` 取代。`db`、`cl` 單獨(如 `worm`、`test`)與短於 3 字元或全為路徑符號的 `url`(如 `.`)不單獨遮罩。本套件沒有帳密選項。建構函式拋出的訊息(`invalid opt.url: string contains lone surrogate` 等)為固定詞彙，不回顯值。
 - 遮罩拷貝(`wsemi` 的 `maskDiagCopy`)：純物件、類別實例、陣列、`Error`(含 `message`、`stack`、`cause`、`name`)、`Date`、`Map`、`Set` 複製為內建原型的副本(`Map`、`Set`、`Error` 保持型別，供 console 閱讀)；函數、`Proxy`、二進位資料、`RegExp`、存取器等以標記字串代替，深度超過 8 或節點超過 5000 者以 `[Truncated]` 代替；名為 `password`、`token`、`authorization`、`api-key` 等憑證鍵名的值整體以 `***` 取代。
-- 診斷輸出自身拋錯被吞下，不使操作拋錯：取細節拋錯時改傳 `(unprintable)`；`console.log` 拋錯時改輸出 `console.log(標籤, '(unprintable)')`，再拋則放棄。
+- 診斷輸出自身拋錯被吞下，不使操作拋錯：取細節拋錯時細節改為 `(unprintable)`(`logDetail` 即輸出 `console.log(標籤, '(unprintable)')`)；`console.log` 每次診斷恰呼叫一次，其本身拋錯即放棄該次輸出，不再補寫。
 - `resolve`／`reject` 的內容、事件參數與發出時機不受任何診斷選項影響(外來錯誤含憑證時的遮罩見下節)。
 
 #### 對外錯誤值不含憑證 (Credentials in rejected errors)

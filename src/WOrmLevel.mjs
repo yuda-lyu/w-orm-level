@@ -105,7 +105,7 @@ import getStoragePaths from './getStoragePaths.mjs'
  * 遮罩拷貝複製純物件、類別實例、陣列、Error、Map與Set等為內建原型之副本(不呼叫存取器與建構子)，函數、Proxy、二進位資料等以標記字串代替，過深或過大者以[Truncated]代替，細節見wsemi之maskDiagCopy。
  * 6. 對外錯誤值不含憑證：整批reject之值、error事件之錯誤與訊息引數、逐筆結果之err欄位，凡為外來值(後端、使用端存取器或回呼拋出者)，含憑證(連線網址之帳密、password=或token=類鍵值對、Bearer權杖等)時以***取代，不含憑證者原物件交出(身分不變)，細節見wsemi之maskDiagErr；
  * 只遮憑證，不遮儲存路徑與單獨帳號(對外錯誤值之路徑屬回傳契約，如err.path)；本套件自身以固定詞彙組成之訊息(如can not insertBulk by existed id[...]、invalid data: ...)不經遮罩。
- * 註: 診斷輸出自身拋錯(如拋出值無法被格式化)被吞下，不使操作拋錯(格式化失敗時改輸出標籤與(unprintable))；各操作之resolve與reject內容、事件參數與發出時機不受任何診斷選項影響。
+ * 註: 診斷輸出自身拋錯被吞下，不使操作拋錯(取細節拋錯時細節改為(unprintable)；console.log每次恰呼叫一次，其本身拋錯即放棄，不再補寫)；各操作之resolve與reject內容、事件參數與發出時機不受任何診斷選項影響。
  * 註: 各操作reject、逐筆err欄位與error事件內之固定詞彙訊息文字(如can not insertBulk by existed id[...])屬回傳契約，不在診斷輸出之範圍，訂閱函數自行轉拋時該文字會出現在其拋出值中(位址名稱於logDetail與funLog之細節遮罩)。
  *
  * @class

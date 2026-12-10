@@ -290,7 +290,7 @@
 - 修前紅(新測試 + 新 `getStoragePaths.mjs` 對 git HEAD 之 `src/WOrmLevel.mjs`+`getDiag.mjs`,副本 `tmp/mig-level/pre`): 4 檔 241 案中紅 46、綠 195(unit-diaglog 9、api-diagwire 26、api-diaglog 7、unit-write-pre-error 4).
 - 變異(`tmp/mig-level/mutate.mjs`,副本內單一變異,跑三個診斷檔 `--bail`): 23 項 + 基準 M00(105/105 綠)→ **23/23 殺死**: 漏包 catch 站點 7(select、selectByPk、insert、insertBulk、save、del、delAll)、誤包固定詞彙 reject(outErr 一律 diag.err、mkOwnErr 不登記)、誤包固定詞彙逐筆 err、逐筆 err 未遮 3(outMsg 不遮、save、del)、close 未包、Level 建構未包、宣告缺漏 4(codes、safeKeys、paths、未傳 opt)、level 改 error 2、getStoragePaths 2.首輪 W-itemAll〔誤包固定詞彙逐筆 err〕存活,補「逐筆 err 回顯形似憑證之鍵名」案後殺死.
 - 已知限制: 同 wsemi R-DIAG-01〔`maskDiagErr`:私有欄位無法複製;短密碼 < 4 不遮;無 util.types 時 Proxy 不可偵測〕;本套件無憑證來源,對外遮罩僅靠通用規則;`errType` 只列內建錯誤類別名(未宣告 `types`);Level 建構期站點無法由外部觸發,僅原始碼鎖定;LevelDB 原生層若直接寫 stderr 不在 JS 層可攔範圍.
-- 變更紀錄: 2026-10-28 新增(自寫版);2026-10-29 mig-level 改為 wsemi 共用實作並加對外錯誤值遮罩.
+- 變更紀錄: 2026-10-28 新增(自寫版);2026-10-29 mig-level 改為 wsemi 共用實作並加對外錯誤值遮罩;2026-12-10 ol1051(第 1051 項②,配合 wsemi 1.9.112 之 `getDiag`): console 出口改為「先組好引數再呼叫 console 恰一次,console 拋錯即放棄、不再補寫 `(標籤, '(unprintable)')`」(wsemi 既定行為,`src/` 只改 JSDoc 註),`(unprintable)` 只剩取細節拋錯一途;`test/api-diaglog.test.mjs`〈診斷輸出自身不使流程拋錯(規則⑥)〉之 change、error 兩站改釘新行為(操作結果照舊、`console.log` 恰呼叫 1 次且第 1 次為(標籤, 細節)、無第二次輸出),README〈診斷輸出〉同步.
 
 ## 〈破壞性變更紀錄〉
 

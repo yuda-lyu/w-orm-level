@@ -624,18 +624,20 @@ describe('api-diaglog', function() {
     describe('診斷輸出自身不使流程拋錯(規則⑥)', function() {
 
         for (let site of Object.keys(SITES)) {
-            it(`${site}站: console.log拋錯(模擬格式化失敗): 操作照常完成, 改輸出(標籤, (unprintable))`, async function() {
+            it(`${site}站: console.log拋錯: 操作照常完成, console.log恰呼叫1次即放棄, 不再補寫第二次`, async function() {
                 let wo = WOrm(mkOpt({ logDetail: true }))
                 wo.on(site, () => {
                     throw new Error(LISTENER_MSG)
                 })
                 let outs = []
+                let firstArgs = null
                 let orgLog = console.log
                 let nCall = 0
                 console.log = (...args) => {
                     nCall++
                     if (nCall === 1) {
-                        throw new Error('format boom')
+                        firstArgs = args
+                        throw new Error('console boom')
                     }
                     outs.push(args)
                 }
@@ -647,8 +649,12 @@ describe('api-diaglog', function() {
                     console.log = orgLog
                     await wo.close()
                 }
+                //規則⑥: 診斷輸出自身拋錯不使流程拋錯, 操作結果照常
                 assert.deepStrictEqual(res, SITES[site].expRes)
-                assert.deepStrictEqual(outs, [[SITES[site].label, '(unprintable)']])
+                //wsemi getDiag出口(1.9.112起): 先組好引數再呼叫console恰一次, console拋錯即放棄; 第1次確為本站之診斷輸出(標籤, 細節), 且不再補寫第二次
+                assert.ok(Array.isArray(firstArgs) && firstArgs.length === 2 && firstArgs[0] === SITES[site].label, `${site}: 第1次呼叫應為(標籤, 細節)`)
+                assert.strictEqual(nCall, 1)
+                assert.deepStrictEqual(outs, [])
             })
 
             it(`${site}站: 拋出值之細節含會令console.log拋錯的函數(inspect.custom): 拷貝後以標記代替, 操作照常完成且可輸出`, async function() {
