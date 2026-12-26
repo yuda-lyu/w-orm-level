@@ -119,6 +119,14 @@ insert與insertBulk整批reject(error事件於reject之前恰一次、不發chan
 為false時依上述未帶之整批reject；del視為未給主鍵(該筆ok為0，訊息invalid id: not a string at [data[k].id])。繼承值不被當成主鍵，故不再有「以繼承值為鍵寫入無id欄之列」，
 亦不再有與庫內同值之既有列衝突(insert跳過、insertBulk整批reject、save覆寫、del刪除)。先以既有路徑取值，值為未帶者短路，只有值為給了才查描述子(不呼叫getter、不多讀有效輸入)；
 繼承之存取器id仍照既有路徑讀1次(拋錯者為固定詞彙invalid data: must be a readable value)，其回傳之值不被使用(含不可讀之值)。selectByPk收純量pk，不適用；非主鍵欄之繼承欄位之處置不變。</p>
+<p>輸入之列與未給之欄(w-orm系列規則):</p>
+<ol>
+<li>陣列之每個元素各為一列：同一物件於一批內出現多次而未帶id者([row, row])各自補id而為多列，呼叫端之物件不被改寫；</li>
+<li>insert、insertBulk、save之值為undefined之欄視為未給：不存入該鍵(含巢狀物件內之鍵)，陣列內之undefined元素存為null；save既有之列保留庫內之值且不計為變更，須清空者給null；</li>
+<li>[{}]為一列沒有主鍵之資料：insert、insertBulk、save補id後寫入(autoGenPk為false者整批reject)，del該筆ok為0；[]、{}、[null]等無數據者回空結果，惟insert與save之option不可讀者仍整批reject；</li>
+<li>save同批內id相同者依輸入次序套用，以最後一筆為準；</li>
+<li>save更新既有之列時，庫內值與新值皆為一般物件或皆為陣列者往內合併，其餘以新值整個取代；存入後之內容與庫內相同者不寫入，nModified為0。</li>
+</ol>
 <p>呼叫端給的值之可讀性(w-orm系列規則，帳本R-PROBE-01，用wsemi之chkReadable)：呼叫端給的資料(data)、選項(opt.url、opt.db、opt.cl、opt.useCache、opt.autoGenPk、option.returnList)、
 selectByPk之pk與經類別實例原型上之存取器讀出之id(存取器自身拋錯者；其回傳之值屬繼承，視為未帶而不被探測，見上)，若為讀取即拋錯之值(已撤銷之Proxy、Symbol.toStringTag或陷阱拋錯者、單元素陣列之[0]存取器拋錯者等)，
 走各入口既有之失敗通道(寫入入口與selectByPk為error事件恰一次後reject、資料庫不變，建構為同步throw)，訊息為固定詞彙invalid &lt;名稱&gt;: must be a readable value，
@@ -155,7 +163,7 @@ errCode僅在拋出值之自有資料屬性code為wsemi明列之機器代碼(lib
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line122">line 122</a>
+        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line133">line 133</a>
     </li></ul></dd>
     
 
@@ -663,7 +671,7 @@ errCode僅在拋出值之自有資料屬性code為wsemi明列之機器代碼(lib
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line1722">line 1722</a>
+        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line1773">line 1773</a>
     </li></ul></dd>
     
 
@@ -796,7 +804,7 @@ Date條件於本後端轉為ISO字串後以字典序比較(與字串型欄位亦
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line1616">line 1616</a>
+        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line1667">line 1667</a>
     </li></ul></dd>
     
 
@@ -974,7 +982,7 @@ Date條件於本後端轉為ISO字串後以字典序比較(與字串型欄位亦
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line1397">line 1397</a>
+        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line1448">line 1448</a>
     </li></ul></dd>
     
 
@@ -1140,7 +1148,7 @@ Date條件於本後端轉為ISO字串後以字典序比較(與字串型欄位亦
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line1045">line 1045</a>
+        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line1084">line 1084</a>
     </li></ul></dd>
     
 
@@ -1305,7 +1313,7 @@ Date條件於本後端轉為ISO字串後以字典序比較(與字串型欄位亦
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line880">line 880</a>
+        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line919">line 919</a>
     </li></ul></dd>
     
 
@@ -1586,7 +1594,7 @@ Date條件於本後端轉為ISO字串後以字典序比較(與字串型欄位亦
 <dl class="details">
     
     <dt class="tag-description">Description:</dt>
-    <dd class="tag-description"><ul class="dummy"><li><p>儲存數據，以主鍵為準更新既有數據，未給之欄位保留；主鍵不存在且autoInsert為true時改為插入</p>
+    <dd class="tag-description"><ul class="dummy"><li><p>儲存數據，以主鍵為準更新既有數據，未給之欄位(含值為undefined者)保留；主鍵不存在且autoInsert為true時改為插入</p>
 <p>數據內任何深度之Date年份須介於0000-9999，範圍外(如new Date(8.64e15))整批reject且不寫入任何一筆(逐筆失敗之ok為0機制不適用)，規則同insert，詳見insert與README；
 autoInsert為false而主鍵不存在(不會寫入)者亦先經同一檢核；合併與覆寫路徑寫入之Date皆來自已檢核之數據，已存在於資料庫之字串不檢核</p></li></ul></dd>
     
@@ -1594,7 +1602,7 @@ autoInsert為false而主鍵不存在(不會寫入)者亦先經同一檢核；合
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line1172">line 1172</a>
+        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line1211">line 1211</a>
     </li></ul></dd>
     
 
@@ -1805,7 +1813,7 @@ autoInsert為false而主鍵不存在(不會寫入)者亦先經同一檢核；合
                 </td>
             
 
-            <td class="description last"><p>輸入是否於儲存時發現原本無數據，則自動改以插入處理，預設為true</p></td>
+            <td class="description last"><p>輸入是否於儲存時發現原本無數據，則自動改以插入處理，預設為true；僅嚴格給false才不插入，其餘值(含null、0、''、'false')一律視同true</p></td>
         </tr>
 
     
@@ -1882,7 +1890,7 @@ autoInsert為false而主鍵不存在(不會寫入)者亦先經同一檢核；合
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line802">line 802</a>
+        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line841">line 841</a>
     </li></ul></dd>
     
 
@@ -2042,7 +2050,7 @@ autoInsert為false而主鍵不存在(不會寫入)者亦先經同一檢核；合
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line730">line 730</a>
+        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line769">line 769</a>
     </li></ul></dd>
     
 
@@ -2227,7 +2235,7 @@ select亦納入序列化，令其不致與寫入之批次替換交錯。</p>
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line309">line 309</a>
+        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line320">line 320</a>
     </li></ul></dd>
     
 
@@ -2311,7 +2319,7 @@ select亦納入序列化，令其不致與寫入之批次替換交錯。</p>
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 23 2026 19:44:55 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sat Dec 26 2026 17:05:39 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
