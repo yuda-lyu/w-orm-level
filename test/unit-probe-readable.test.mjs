@@ -5,6 +5,7 @@ import isearr from 'wsemi/src/isearr.mjs'
 import iseobj from 'wsemi/src/iseobj.mjs'
 import cloneDeep from 'lodash-es/cloneDeep.js'
 import WOrm from '../src/WOrmLevel.mjs'
+import cloneRows from '../src/cloneRows.mjs'
 import { mkObserver } from './lib/mkObserver.mjs'
 import { arr1Getter, proxyOwnKeysThrows, proxyTagThrows, proxyRevoked, proxyGopdThrows, proxyProtoThrows, protoChainOwnKeysThrows, symbolOnlyGopdThrows, symbolOnlyReadable, arrLenThrows, arrRevoked } from './lib/hostile.mjs'
 
@@ -392,7 +393,7 @@ describe('probe-readable', function() {
         })
     })
 
-    //有效輸入不探測(規則4): 判斷函數回true者之讀取次數同修前(判定一次＋cloneDeep), 不得多讀一次(有狀態之存取器不被多執行)
+    //有效輸入不探測(規則4): 判斷函數回true者之讀取次數同isearr與複製(cloneRows)各一次, 不得多讀一次(有狀態之存取器不被多執行)
     describe('valid data is not probed (no extra read)', function() {
         let mkCounting = (id) => {
             let c = { n: 0 }
@@ -408,9 +409,9 @@ describe('probe-readable', function() {
         }
         let base = mkCounting('b0')
         isearr(base.a)
-        cloneDeep(base.a)
+        cloneRows(base.a)
         for (let fn of ['insert', 'insertBulk', 'save', 'del']) {
-            it(`${fn}: one-element array data with a counting [0] getter is read exactly as often as isearr + cloneDeep (${base.c.n})`, async function() {
+            it(`${fn}: one-element array data with a counting [0] getter is read exactly as often as isearr + cloneRows (${base.c.n})`, async function() {
                 let wo = mk(`reads-${fn}`)
                 let t = mkCounting(`r-${fn}`)
                 await wo[fn](t.a)

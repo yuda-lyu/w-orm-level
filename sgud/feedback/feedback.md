@@ -14,3 +14,7 @@
 | 2026-12-17 | 全域設定 | 派工之寫入守門與任務書之跨套件授權 | 任務書特准主代理改工作目錄以外之數個套件,而寫入守門只放行工作目錄、任務資料夾與暫存區,寫入即被擋,須改走「複本驗證+修補檔」而本輪不能完成.宜由派工工具依任務書之授權範圍設定本次之允許寫入根,或任務書不授權守門不放行之範圍 | r28a 之守門攔截紀錄與修正報告 |
 | 2026-12-17 | 全域技能 | `role-coder-for-test` 之 `references/sandbox-run.md`(解析守門範例) | 範例守門拋出沙箱以外之一切模組解析,測試本身以子行程呼叫 `npm`(如 `npm pack --dry-run`)時 npm 自身之模組亦被擋,測試假紅.宜於範例放行 Node 安裝目錄(`path.dirname(process.execPath)`)與使用者層之全域 `npm`,並於檢核提醒此形 | r28a 於 w-orm-mdb 複本之首跑與次跑:`unit-binmanifest` 各 1 案紅 |
 | 2026-12-17 | 自有套件 | wsemi `maskDiagErr`(1.9.116 起)之下游文件 | 持有共用連線資源(agent、socket、http2 Session、undici 分派器)之外來值,即使不含憑證亦改以副本交出;各下游之 README、JSDoc 中「不含憑證者原物件交出」之敘述未寫此例外.宜由各庫下次改到該段時補一句 | `maskDiagErr.mjs` 之 `isSharedConn` 分支;跨套件規格〈診斷輸出與遮罩〉§2 |
+| 2026-12-26 | 自有套件 | wsemi(共用函數候選) | `src/cloneRows.mjs`、`src/hasRows.mjs`、`src/dropUndefined.mjs` 於 w-orm-lowdb、w-orm-level、w-orm-lmdb 檔名與內容相同,w-orm-mongodb 另有同義之 `cloneData`、`hasRows`;是否收進 wsemi 由主控決定 | 帳本 `rulebook_row.md`〈列處理函數〉 |
+| 2026-12-26 | 自有套件 | w-orm-lowdb、w-orm-level(`save`) | 欄值經 JSON 往返而改變者(`Date`、`NaN`、函數、`Map`、類別實例),內容相同時仍每次回 `nModified: 1` 並寫入;欲與 w-orm-lmdb 一致者,可改以 JSON 往返後之值比對.已修(同日,晚於本列) | 帳本 `rulebook_row.md` R-SAMEJSON-01 |
+| 2026-12-26 | 自有套件 | w-orm-lowdb、w-orm-level(`save` 之 `option.autoInsert`) | 其值本身不可讀(如已撤銷之 `Proxy`)者取預設 `true` 而不拒絕,w-orm-mongodb 為拒絕;是否收嚴待裁示 | 帳本 `rulebook_row.md`〈已知限制〉1 |
+| 2026-12-26 | 自有套件 | wsemi 或 w-orm 共用層(共用函數候選) | 承本日〈共用函數候選〉列: 另增 `src/mergeRow.mjs`(三套件相同)、`src/isSameJson.mjs`(w-orm-lowdb、w-orm-level 相同);抽出時一併評估 | 帳本 `rulebook_row.md`〈列處理函數〉 |

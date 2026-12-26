@@ -295,12 +295,10 @@ describe('write-pre-error', function() {
                     assert.strict.notEqual(out.err.message, 'invalid option.autoInsert: must be a readable value')
                     await chkAfter(snapBefore)
                 })
-                it('invalid data with bad option: returns [] without reading the option (control, unchanged)', async function() {
+                it('invalid data with bad option: rejects with the option error, as with data (R-EMPTYOPT-01)', async function() {
                     let snapBefore = await snap(wo)
                     let out = await ob.run(() => wo.save(null, optGetterThrows('autoInsert')))
-                    assert.strict.equal(out.ok, true)
-                    assert.deepStrictEqual(out.val, [])
-                    assert.strict.equal(out.evs.length, 0)
+                    chkRej(out, entry, 'invalid option.autoInsert: must be a readable value')
                     await chkAfter(snapBefore)
                 })
             }

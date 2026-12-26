@@ -4,7 +4,8 @@
 
 - 語料 wire 案處置(2026-12-16,r28a): `api-diagwire` 之「wire案歸類全集」對 wsemi 1.9.116 語料 wire 案 24 個全數歸類(DETAIL 9、BRIEF 1、REJECT 2〔T07 與 DETAIL 重疊〕、NA 13);新增之 R28(持有共用之連線資源之錯誤值)判不適用: 本套件之 reject 經 `maskDiagErr`,惟下層 level(classic-level 原生 LevelDB,內嵌式、無網路連線)之錯誤只有訊息、`code` 與 `cause`,不持有 agent、socket、Session、分派器(理由見帳本 R-DIAG-01).
 - 語料 wire 案處置(2026-11-01,orm233): wsemi 1.9.36 之 A11(`genDiagFunLog` 之 `opt.safeKeys`)、C14(`getDiagBriefErr` 之 `types`)、U22(`getDiagSecrets` 之 `conns`)皆判不適用: `src/WOrmLevel.mjs` 只引入 `getDiag`(:23)與 `getDiagSecrets`(:24),兩者不引入 `genDiagFunLog`;宣告為 `paths`(`getStoragePaths`)、`codes:['level']`、`safeKeys:['mode']`(:154-157),無 `types`、`conns`.
-- 最近一次全套驗證(2026-12-16,r28a〔登錄 wire 案 R28,`src/` 0 改動〕,wsemi 1.9.116): `npm test`(單一 `quiet-run --lock`)**4981 passing / 210 pending / 0 failing**(8 分 14 秒,exit 0;210 pending 為既有之 GridFS 案;跟跑時 4980 passing / 1 failing,僅「wire案歸類全集」因 R28 未歸類).
+- 最近一次全套驗證(2026-12-26,輸入之列五條規則與 `save` 之合併、比對、`autoInsert` 三條規則,晚於 1.0.112): `npm test` 於 wsemi 1.9.127 與未發布之 1.9.128 皆 **5201 passing / 210 pending / 0 failing**.改前改後比對: 五條規則 11010 案 0 處不同;三條規則 11166 案中 288 案不同,逐類核對皆為該三條規則所定者.變異見 `rulebook_row.md`.
+- 前一次全套驗證(2026-12-16,r28a〔登錄 wire 案 R28,`src/` 0 改動〕,wsemi 1.9.116): `npm test`(單一 `quiet-run --lock`)**4981 passing / 210 pending / 0 failing**(8 分 14 秒,exit 0;210 pending 為既有之 GridFS 案;跟跑時 4980 passing / 1 failing,僅「wire案歸類全集」因 R28 未歸類).
 - 前一次全套驗證(2026-12-10,ol1051〔第 1051 項②,配合 wsemi 1.9.112 之 `getDiag`〕,wsemi 1.9.112): `npm test`(`mocha --parallel "test/*.test.mjs" --timeout 180000`,單一 `quiet-run --lock`)**4981 passing / 210 pending / 0 failing**(7 分 56 秒,exit 0;210 pending 為既有之 GridFS 案,名單與跟跑時相同;跟跑時 4979 passing / 2 failing,皆為 `api-diaglog`〈規則⑥〉之「console 拋錯後補寫」案,`src/` 只改 JSDoc 註);鑑別力(鏡像根對 wsemi `getDiag` 植入「恢復補寫」「不呼叫 console」): 新測試皆紅、舊測試對「恢復補寫」綠;mutcheck 改動行無可變異之語法點(0/0);`npx eslint` 改動檔 0 error;private-guard CLEAN.
 - 前一次全套驗證(2026-11-26,olv492k〔第 492 項批 10 下游連動〕,wsemi 1.9.79): `mocha --parallel "test/*.test.mjs" --timeout 180000`(同 `npm test`,於單一 `quiet-run --lock` 內)**4981 passing / 210 pending / 0 failing**(8 分 12 秒,exit 0;210 pending 為既有之 GridFS 案;跟跑時 4972 passing / 5 failing,皆為本次改寫之 `unit-probe-readable` 對照案,`src/` 未改);變異(wsemi `readKeys` 退回只讀字串鍵之描述子,鏡像根注入): 新測試紅 4、改前之測試檔全綠 171/171、改前之測試檔對 1.9.79 紅 5;`npx eslint` 改動檔 0 error;private-guard CLEAN.
 - 前一次全套驗證(2026-11-20,olv569〔第 569 項〕,wsemi 1.9.70): `mocha --parallel "test/*.test.mjs" --timeout 180000`(同 `npm test`,於單一 `quiet-run --lock` 內)**4977 passing / 210 pending / 0 failing**(9 分 51 秒,exit 0;210 pending 為既有之 GridFS 案);修前紅(最終測試對修前 `src`)5 檔 1083 案中紅 217;變異 16/16 轉紅(基準 428/428 綠);`npx eslint` 改動檔 0 error;private-guard CLEAN.
@@ -23,6 +24,8 @@
 | **主鍵(id)之「未帶」與「給了而非字串」**(未帶只有 `undefined`/`null`/`''`;給了而非字串者拒絕、不替換為新主鍵,通道不隨 `autoGenPk` 改變) | **已套(2026-11-20,oro557b)** | **R-PKGIVEN-01** | **`unit-pk-given`**、`unit-wellformed`、`unit-autogenpk` |
 | **全族對齊口徑 A1~A6**(選項容器不可讀 → `invalid opt`/`invalid option`;存取器拋錯與複製階段之巢狀不可讀值 → 固定詞彙、不轉出拋出者之文字;入口階段拒絕之 `error` 事件 `data` 為 `null`;`selectByPk` 不可讀 `pk` reject;主鍵給了而無效) | **已套(2026-11-20,oro557b2)** | **R-ALIGN-01**(A1~A6;與 R-PROBE-01、R-PKGIVEN-01、R-WRITE-ERR-01 銜接) | **`unit-align-readable`**、`unit-probe-readable`、`unit-write-pre-error`、`unit-pk-given` |
 | **主鍵只認自有可列舉之資料屬性**(列之 `id` 為繼承〔原型鏈〕或自有不可列舉者視為未帶:`autoGenPk` true 補新主鍵〔`defineProperty`,不經賦值〕、false 整批 reject;`del` 該筆 `ok:0` 且不刪同值列;繼承存取器之回傳值不探測) | **已套(2026-11-20,olv569,第 569 項)** | **R-PKOWN-01**(與 R-PKGIVEN-01、R-PROBE-01 S12、R-ALIGN-01 A2 銜接) | **`unit-pk-own`**(257 案)、改釘 `unit-pk-given`、`unit-probe-readable`、`unit-align-readable`、`api-diagwire` |
+| 輸入之列(w-orm 系列一致): 同一物件於一批出現多次者各自補主鍵、值為 `undefined` 之欄視為未給、`[{}]` 為一列、無數據時仍檢核選項、同批同主鍵以最後一筆為準 | 已套(2026-12-26,晚於 1.0.112) | R-ROWUNIT-01、R-UNDEF-01、R-EMPTYROW-01、R-EMPTYOPT-01、R-SAMEPK-01(`rulebook_row.md`) | `unit-rowinput`、`unit-rowfuncs` |
+| `save` 只在兩值同類時往內合併、內容相同以存入後之內容判定、`option.autoInsert` 僅嚴格之 `false` 才不插入 | 已套(2026-12-26,晚於 1.0.112) | R-MERGETYPE-01、R-SAMEJSON-01、R-AUTOINS-01(`rulebook_row.md`) | `unit-savetype` |
 | 字串良構(主鍵、寫入資料、`opt.url/db/cl`) | 已套 | R-ORMSTR-01 | `unit-wellformed` |
 | 主鍵存在性以 `Map` 判定 | 已套 | R-PKMAP-01 | `unit-protokey` |
 | **診斷輸出與遮罩**(`opt.logDetail`、`opt.funLog`;對外錯誤值遮憑證) | **已套(2026-10-29,mig-level:改用 wsemi 共用實作)** | **R-DIAG-01**(依 dspec〈診斷輸出與遮罩〉) | **`unit-diaglog`、`api-diagwire`、`api-diaglog`** |
@@ -30,7 +33,7 @@
 
 ## R-DIAG-01 現況(mig-level)
 
-- 實作: 遮罩、摘要、出口全用 wsemi ≥ 1.9.31 之 `getDiag`/`getDiagSecrets`(`src/getDiag.mjs` 已刪,D1 單一實作);本套件診斷面只有宣告與接線(`src/` 只有兩個檔;2026-11-20 起本地 `probeReadable.mjs` 已刪,改用 wsemi `chkReadable`,`unit-diaglog` 之檔案清單改回兩個檔): `src/getStoragePaths.mjs`(`paths` 來源:儲存位址與 url,原樣+cwd 絕對路徑)與 `src/WOrmLevel.mjs`(`getDiag(opt, { secrets: getDiagSecrets({ paths }), codes: ['level'], safeKeys: ['mode'] })`、`mkOwnErr`/`outErr`/`outMsg`).
+- 實作: 遮罩、摘要、出口全用 wsemi ≥ 1.9.31 之 `getDiag`/`getDiagSecrets`(`src/getDiag.mjs` 已刪,D1 單一實作);本套件診斷面只有宣告與接線(`src/` 除五個列處理函數 `cloneRows`、`hasRows`、`dropUndefined`、`mergeRow`、`isSameJson` 外只有兩個檔;2026-11-20 起本地 `probeReadable.mjs` 已刪,改用 wsemi `chkReadable`): `src/getStoragePaths.mjs`(`paths` 來源:儲存位址與 url,原樣+cwd 絕對路徑)與 `src/WOrmLevel.mjs`(`getDiag(opt, { secrets: getDiagSecrets({ paths }), codes: ['level'], safeKeys: ['mode'] })`、`mkOwnErr`/`outErr`/`outMsg`).
 - 預設輸出: `change handler threw { mode, errType, errCode? }` / `error handler threw { … }`(`console.log`,stdout);`logDetail:true` 輸出 `console.log(標籤, 細節)`(遮罩拷貝);`funLog(label, safe, detail)` 取代 console,`detail` 為遮罩拷貝.
 - 診斷輸出自身拋錯(2026-12-10 ol1051 起依 wsemi 1.9.112): 取細節拋錯時細節為 `(unprintable)`;`console.log` 每次診斷恰呼叫一次,其本身拋錯即放棄、不補寫;操作結果不受影響.測試 `api-diaglog`〈規則⑥〉change、error 兩站;README〈診斷輸出〉、`src/WOrmLevel.mjs` JSDoc 註同步.
 - 儲存位址視同連線字串: 診斷輸出(細節)遮為 `***`;**對外錯誤值不遮路徑**(Q3).
@@ -64,7 +67,7 @@
 
 ## R-ALIGN-01 現況(oro557b2,第 557 項對齊輪)
 
-- 實作(`src/WOrmLevel.mjs`): `getOptVal`(建構 `opt` 容器/成員)、`getOpt`(`option`)、`copyData`(`cloneDeep` 包裝,4 個寫入入口)、`guardRead`(複本之後之讀取: `toJSON`、繼承存取器、`merge`、`del` 之 id)、`mkInErr`/`inErrs`(固定詞彙之本套件錯誤與登記,各 Core 之 `catch` 見之即 `data = null`)、`procPk`(id 讀取與補主鍵指派)、`procClosed`(事件 `data` 之標籤可讀性).
+- 實作(`src/WOrmLevel.mjs`): `getOptVal`(建構 `opt` 容器/成員)、`getOpt`(`option`)、`copyData`(`cloneRows` 包裝,4 個寫入入口)、`guardRead`(複本之後之讀取: `toJSON`、繼承存取器、`merge`、`del` 之 id)、`mkInErr`/`inErrs`(固定詞彙之本套件錯誤與登記,各 Core 之 `catch` 見之即 `data = null`)、`procPk`(id 讀取與補主鍵指派)、`procClosed`(事件 `data` 之標籤可讀性).
 - 口徑: 容器不可讀 → `invalid opt`/`invalid option`;成員存取器拋錯 → `invalid opt.<名>`/`invalid option.<名>`/`invalid data`;複製階段之巢狀不可讀值與過深/null 原型 Date → `invalid data`(不分辨頂層與巢狀);入口階段拒絕之 `error` 事件 `data` 為 `null`;`selectByPk` 不可讀 `pk` reject `invalid pk`;主鍵給了而無效 → `invalid id: not a string`(R-PKGIVEN-01,已合).
 - 不相容變更: README〈Breaking changes〉、JSDoc、帳本〈破壞性變更紀錄〉.
 - 已知邊界(帳本有詳述): 有狀態之存取器(第 N 次讀才拋錯)於複本之後之重複讀取未包裝;逐筆路徑之 `error` 事件 `data` 為複本;`del` 之原型存取器 `id` 回已撤銷之 Proxy 者仍為該筆 `ok:0`.
