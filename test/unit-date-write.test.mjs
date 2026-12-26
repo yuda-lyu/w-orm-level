@@ -94,7 +94,7 @@ describe('date-write', function() {
         return rows
     }
 
-    //expectedStored: 寫入成功後該筆應讀回之樣子(save更新為lodash merge之遞迴合併; 此處舊值僅t與old, 與新值之巢狀欄位無重疊, 故等同展開覆蓋; 巢狀合併另見專案案例)
+    //expectedStored: 寫入成功後該筆應讀回之樣子(save更新為有給之欄整個取代, 未給之欄保留; 巢狀欄位之取代另見專案案例)
     let expectedStored = (entry, rec) => {
         if (entry.seedP) {
             return { id: rec.id, t: okIso, old: true, ...image(rec) }
@@ -247,8 +247,18 @@ describe('date-write', function() {
     let rejectForms = [
         { name: 'Date subclass', mk: (ms) => new SubDate(ms) },
         { name: 'cross-realm Date', mk: (ms) => vm.runInNewContext(`new Date(${ms})`) },
-        { name: 'Date with own Symbol.toStringTag', mk: (ms) => { let d = new Date(ms); d[Symbol.toStringTag] = 'NotDate'; return d } },
-        { name: 'Date with own getTime returning an in-range value', mk: (ms) => { let d = new Date(ms); d.getTime = () => 0; return d } },
+        {
+            name: 'Date with own Symbol.toStringTag',
+            mk: (ms) => {
+                let d = new Date(ms); d[Symbol.toStringTag] = 'NotDate'; return d
+            }
+        },
+        {
+            name: 'Date with own getTime returning an in-range value',
+            mk: (ms) => {
+                let d = new Date(ms); d.getTime = () => 0; return d
+            }
+        },
     ]
     for (let entry of entries) {
         for (let form of rejectForms) {
@@ -321,8 +331,16 @@ describe('date-write', function() {
                 st: new Set([D(MS.big)]), //Set序列化為{}
                 b: buf,
                 ta: new Uint8Array([1, 2]), //無自有屬性之TypedArray照常序列化為索引鍵物件
-                j: { toJSON() { return 'custom' } },
-                j2: { toJSON() { return { d: D(MS.big) } } }, //非Date之toJSON輸出內含範圍外Date: 不檢核(範圍邊界)
+                j: {
+                    toJSON() {
+                        return 'custom'
+                    }
+                },
+                j2: {
+                    toJSON() {
+                        return { d: D(MS.big) }
+                    }
+                }, //非Date之toJSON輸出內含範圍外Date: 不檢核(範圍邊界)
             }
             let out = await ob.run(() => entry.call(wo, [rec]))
             assert.strict.equal(out.ok, true, `should resolve but got: ${out.err}`)
@@ -649,23 +667,23 @@ describe('date-write', function() {
         })
     }
 
-    //save之合併(lodash merge為遞迴合併): 巢狀物件合併時新值之Date照常檢核; 同批同主鍵之後筆合併入前筆, 任一筆範圍外即整批reject
-    it('should deep-merge nested objects in save update and check the incoming Date', async function() {
+    //R-MERGETYPE-01 save以有給之欄整個取代: 取代之物件內之Date照常檢核; 同批同主鍵之後筆取代前筆之同名欄, 任一筆範圍外即整批reject
+    it('should replace a nested object as a whole in save update and check the incoming Date', async function() {
         await wo.delAll()
         await wo.insertBulk([{ id: 'p0', o: { keep: 1, a: { x: 1 } }, t: okIso }])
         let out = await ob.run(() => wo.save({ id: 'p0', o: { a: { y: D(Date.UTC(2020, 0, 1)) } } }))
         assert.strict.equal(out.ok, true, `should resolve but got: ${out.err}`)
-        assert.strict.deepStrictEqual(await wo.selectByPk('p0'), { id: 'p0', o: { keep: 1, a: { x: 1, y: '2020-01-01T00:00:00.000Z' } }, t: okIso })
+        assert.strict.deepStrictEqual(await wo.selectByPk('p0'), { id: 'p0', o: { a: { y: '2020-01-01T00:00:00.000Z' } }, t: okIso })
         let before = await snap()
         out = await ob.run(() => wo.save({ id: 'p0', o: { a: { y: D(MS.big) } } }))
         chkRej(out, entries[3], expectMsg('data[0].o.a.y'))
         assert.strict.deepStrictEqual(await snap(), before)
     })
-    it('should merge a later record of the same id into the earlier one in one save batch and reject the whole batch when either is out of range', async function() {
+    it('should apply a later record of the same id on top of the earlier one in one save batch and reject the whole batch when either is out of range', async function() {
         await wo.delAll()
-        let out = await ob.run(() => wo.save([{ id: 'p0', a: { x: ok() } }, { id: 'p0', a: { y: D(Date.UTC(2020, 0, 1)) } }]))
+        let out = await ob.run(() => wo.save([{ id: 'p0', a: { x: ok() }, b: ok() }, { id: 'p0', a: { y: D(Date.UTC(2020, 0, 1)) } }]))
         assert.strict.equal(out.ok, true, `should resolve but got: ${out.err}`)
-        assert.strict.deepStrictEqual(await wo.selectByPk('p0'), { id: 'p0', a: { x: okIso, y: '2020-01-01T00:00:00.000Z' } })
+        assert.strict.deepStrictEqual(await wo.selectByPk('p0'), { id: 'p0', a: { y: '2020-01-01T00:00:00.000Z' }, b: okIso })
         await wo.delAll()
         out = await ob.run(() => wo.save([{ id: 'p0', a: { x: ok() } }, { id: 'p0', a: { y: D(MS.big) } }]))
         chkRej(out, entries[2], expectMsg('data[1].a.y'))

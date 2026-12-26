@@ -102,7 +102,7 @@ describe('event', function() {
         let evsN = mkEvs(woN)
         await woN.insert([{ id: 'n1' }])
         await woN.insert([{ id: 'n1' }]) //全數已存在
-        await woN.save({ id: 'n1' }) //合併後內容相同
+        await woN.save({ id: 'n1' }) //套用後內容相同
         await woN.del([{ id: 'n-none' }]) //主鍵未命中
         await woN.delAll({ id: 'n-none' }) //條件無命中
         await woN.selectByPk('n-none') //查無數據

@@ -124,7 +124,7 @@ describe('protokey', function() {
                     })
                 })
 
-                it('save: existing id is merged, identical content is not a modification', async function() {
+                it('save: existing id is updated, identical content is not a modification', async function() {
                     await use(async(wo) => {
                         await wo.save({ id, a: 1 })
                         assert.strict.deepEqual(await wo.save({ id, b: 2 }), [{ n: 1, nInserted: 0, nModified: 1, ok: 1 }])

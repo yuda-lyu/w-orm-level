@@ -24,26 +24,26 @@ describe('save', function() {
             { id: 'b', name: 'rosemary', value: 456 },
         ])
 
-        //主鍵存在, 合併後內容有變更
+        //主鍵存在, 套用後內容有變更
         vget[3] = await wo.save({ id: 'a', name: 'peter(modify)' })
         vget[4] = await wo.selectByPk('a')
 
-        //主鍵存在, 合併後內容與現值相同而未寫入(整筆相同)
+        //主鍵存在, 套用後內容與現值相同而未寫入(整筆相同)
         vget[5] = await wo.save({ id: 'a', name: 'peter(modify)', value: 123, ext: { x: 1, y: 2 } })
 
-        //主鍵存在, 只給部份欄位且值皆與現值相同, 合併結果等於現值故nModified為0
+        //主鍵存在, 只給部份欄位且值皆與現值相同, 套用後等於現值故nModified為0
         vget[6] = await wo.save({ id: 'a', value: 123 })
 
         //主鍵存在, 只給部份欄位且值不同, 未給之欄位須保留
         vget[7] = await wo.save({ id: 'a', value: 999 })
         vget[8] = await wo.selectByPk('a')
 
-        //深層合併: 巢狀物件僅給部份鍵時, 其餘鍵須保留
+        //給了之欄整個取代: 巢狀物件僅給部份鍵時, 該欄只剩所給之鍵(R-MERGETYPE-01)
         vget[9] = await wo.save({ id: 'a', ext: { x: 9 } })
         vget[10] = await wo.selectByPk('a')
 
-        //深層合併後與現值相同者, nModified為0
-        vget[11] = await wo.save({ id: 'a', ext: { y: 2 } })
+        //給了之物件欄與現值相同者, nModified為0
+        vget[11] = await wo.save({ id: 'a', ext: { x: 9 } })
 
         //主鍵不存在, autoInsert預設為true則插入
         vget[12] = await wo.save({ id: 'c', name: 'kettle' })
@@ -87,7 +87,7 @@ describe('save', function() {
         vget[22] = _.size(_.keys(vp)) //id加20個欄位
         await woP.close()
 
-        //註: save之逐筆失敗路徑(ok為0)於本套件不可達, 因逐筆處理皆為記憶體內之比對與合併而不拋錯,
+        //註: save之逐筆失敗路徑(ok為0)於本套件不可達, 因逐筆處理皆為記憶體內之比對與取代而不拋錯,
         //批次取值與批次寫入之失敗影響全部筆數而屬整批性錯誤, 依規格以reject回報而不降為逐筆
         //[單筆失敗不中斷整批]之可達情形見unit-del之未帶有效主鍵
 
@@ -145,8 +145,8 @@ describe('save', function() {
         assert.strict.deepStrictEqual(vget[9], vans[9])
     })
 
-    vans[10] = { id: 'a', name: 'peter(modify)', value: 999, ext: { x: 9, y: 2 } }
-    it(`should get ${JSON.stringify(vans[10])} for row after deep merge`, async function() {
+    vans[10] = { id: 'a', name: 'peter(modify)', value: 999, ext: { x: 9 } }
+    it(`should get ${JSON.stringify(vans[10])} for row whose nested object is replaced as a whole`, async function() {
         assert.strict.deepStrictEqual(vget[10], vans[10])
     })
 

@@ -332,9 +332,9 @@ describe('align-readable', function() {
                 })
             }
 
-            //有狀態之繼承存取器(第N次讀取才拋錯): save對既有主鍵之處理, 複本之後之各讀取站(良構檢核、合併、合併後檢核)皆經guardRead,
-            //不論存取器自第幾次讀取起拋錯, 拋出者之文字皆不外洩; 且整批與逐筆兩種通道皆出現(使合併站之guard可被鑑別)
-            describe('stateful inherited accessor that starts to throw at the N-th read (save on an existing id: merge path)', function() {
+            //有狀態之繼承存取器(第N次讀取才拋錯): save對既有主鍵之處理, 複本之後之各讀取站(良構檢核、取待寫入之欄、寫入前之再檢核)皆經guardRead,
+            //不論存取器自第幾次讀取起拋錯, 拋出者之文字皆不外洩; 且整批與逐筆兩種通道皆出現(使再檢核站之guard可被鑑別)
+            describe('stateful inherited accessor that starts to throw at the N-th read (save on an existing id)', function() {
                 let mkStateful = (limit, counter) => {
                     let proto = {}
                     Object.defineProperty(proto, 'x', {
@@ -351,7 +351,7 @@ describe('align-readable', function() {
                     o.id = 'seed1'
                     o.a = 2
 
-                    //巢狀之非純物件: 合併(merge)以參照指派, 其繼承存取器於合併後之檢核(chkOrmData(vIn))再被讀取
+                    //巢狀之非純物件: 其繼承存取器於寫入前之再檢核(chkOrmData(vIn))再被讀取
                     o.n = Object.create(proto)
                     return o
                 }
@@ -363,7 +363,7 @@ describe('align-readable', function() {
                     let r0 = await ob.run(() => wo.save([mkStateful(Infinity, c0)]))
                     assert.strict.equal(r0.ok, true)
                     let nReads = c0.n
-                    assert.strict.ok(nReads >= 4, `the accessor is read at the well-formedness check (2), the merge and the post-merge check (got ${nReads})`)
+                    assert.strict.ok(nReads >= 3, `the accessor is read at the well-formedness check (2) and the check on the fields to be written (got ${nReads})`)
                     let kinds = new Set()
                     for (let lim = 0; lim < nReads; lim++) {
                         let c = { n: 0 }
@@ -380,7 +380,7 @@ describe('align-readable', function() {
                         }
                     }
                     assert.strict.ok(kinds.has('batch'), 'the whole-batch channel (well-formedness check) occurred')
-                    assert.strict.ok(kinds.has('item'), 'the per-item channel (merge path) occurred')
+                    assert.strict.ok(kinds.has('item'), 'the per-item channel (check on the fields to be written) occurred')
                 })
             })
         })
@@ -618,7 +618,7 @@ describe('align-readable', function() {
         it('cloneDeep is called directly only for the 2 useCache copies, cloneRows only inside copyData; get(opt/option, ...) only inside getOptVal and getOpt; the post-copy reads are wrapped by guardRead', function() {
             assert.strict.equal((code.match(/\bcloneDeep\(/g) || []).length, 2, 'the 2 useCache copies in getData')
             assert.strict.equal((code.match(/\bcloneRows\(/g) || []).length, 1, 'copyData (R-ROWUNIT-01)')
-            assert.strict.equal((code.match(/\bguardRead\(/g) || []).length, 10, 'chkDataDate 3 + procWellFormed 2 + save msgs 1 + save merge 1 + save merge-path chkOrmData 1 + del id reads 2 (the definition is not a call)')
+            assert.strict.equal((code.match(/\bguardRead\(/g) || []).length, 10, 'chkDataDate 3 + procWellFormed 2 + save msgs 1 + save given fields 1 + save chkOrmData on the given fields 1 + del id reads 2 (the definition is not a call)')
             assert.strict.equal((code.match(/\bdata = clone(Deep|Rows)\(/g) || []).length, 0, 'no direct cloneDeep(data) or cloneRows(data) at the write entries')
             assert.strict.equal((code.match(/\bdata = copyData\(data\)/g) || []).length, 4, 'the 4 write entries copy through copyData')
             assert.strict.equal((code.match(/\bget\(opt,/g) || []).length, 1, 'get(opt, ...) once (getOptVal)')

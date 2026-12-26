@@ -56,7 +56,7 @@ Date：本套件以 JSON 存值，Date 存入後為 ISO 字串(`toISOString()`)�
 
 ### 寫入數據之 Date (Date in written data)
 
-自 1.0.34 起，`insert`、`insertBulk`、`save`(含自動插入、更新既有與合併)於寫入前檢核數據內**任何深度**(頂層欄位、巢狀物件、陣列內)之 `Date`：年份須介於 0000–9999(此範圍內序列化後恆為 24 字元 `YYYY-MM-DDTHH:mm:ss.sssZ`，字典序等於時間序)。年份小於 0 或大於 9999 者(如 `new Date(8.64e15)`、`new Date(-8.64e15)`、`-000001` 年、`+010000` 年)整批 reject(fail-closed，與條件側一致)：
+自 1.0.34 起，`insert`、`insertBulk`、`save`(含自動插入與更新既有)於寫入前檢核數據內**任何深度**(頂層欄位、巢狀物件、陣列內)之 `Date`：年份須介於 0000–9999(此範圍內序列化後恆為 24 字元 `YYYY-MM-DDTHH:mm:ss.sssZ`，字典序等於時間序)。年份小於 0 或大於 9999 者(如 `new Date(8.64e15)`、`new Date(-8.64e15)`、`-000001` 年、`+010000` 年)整批 reject(fail-closed，與條件側一致)：
 
 - 訊息為 `invalid data: Date year is out of range 0000-9999 at [<路徑>]`，路徑形如 `data[0].expireAt`、`data[2].list[1].t`(輸入為單一物件時視為長度 1 之陣列；物件之鍵非一般識別字者以 `["a.b"]` 表示)，不回顯值。於 reject 之前發出一次 `error` 事件，不發出 `change` 事件。
 - 整批中任一筆含範圍外 `Date` 即整批 reject，不寫入任何一筆，資料庫不變。`save` 即使因 `autoInsert: false` 而主鍵不存在(不會寫入)亦先經同一檢核。已關閉之實例仍先以已關閉訊息 reject；`autoGenPk: false` 而缺主鍵者仍先以缺主鍵訊息 reject。
@@ -107,20 +107,42 @@ w-orm 系列共同規則：主鍵 `id` 只有三種**值**視為**未帶**：`un
 |---|---|
 | 同一物件於一批內出現多次而未帶 `id`，如 `insert([row, row])` | 各自為一列，各自補 `id`；呼叫端之物件不被改寫。帶 `id` 者為同批同主鍵：`insert` 跳過後者，`insertBulk` 整批 reject，`save` 依序套用 |
 | 值為 `undefined` 之欄 | 視為未給：新增之列不存入該鍵；`save` 既有之列保留庫內之值，且不計為變更。要清空欄位者給 `null` |
-| 巢狀物件內值為 `undefined` 之鍵 | 同上，不論深度。`save` 為深層合併，故庫內同名之巢狀鍵保留其值 |
-| 陣列內之 `undefined` 與空位 | 保留位置，存為 `null`；`save` 更新既有陣列時，該位置原有元素者保留原元素(陣列依索引合併) |
+| 巢狀物件內值為 `undefined` 之鍵 | 不存入該鍵，不論深度。`save` 以給了之物件整個取代庫內之欄，故庫內同名之巢狀鍵不保留 |
+| 陣列內之 `undefined` 與空位 | 保留位置，存為 `null`；`save` 更新既有陣列時亦同，該位置原有之元素不保留 |
 | `[{}]`(唯一之元素為沒有可列舉欄位之物件) | 一列沒有主鍵之資料：`insert`、`insertBulk`、`save` 補 `id` 後寫入(`autoGenPk` 為 `false` 者整批 reject)，`del` 該筆 `ok: 0` |
 | 無數據：`[]`、`{}`、`[null]`、`['']`、`[NaN]`、`[[]]`，及不是物件亦不是陣列者 | 不寫入亦不發事件：`insert`、`insertBulk` 回 `{ n: 0, nInserted: 0, ok: 1 }`(`insert` 之 `returnList` 為 `true` 者回 `[]`)，`save`、`del` 回 `[]`；惟 `insert`、`save` 之 `option` 不可讀者仍整批 reject |
 | `save` 同批內 `id` 相同者 | 依輸入次序套用，以最後一筆為準；較後者未給之欄保留較前者所寫之值 |
 
 `change` 事件之 `data` 為輸入之複本，值為 `undefined` 之鍵仍在其內。
 
-### `save` 之合併與比對 (How `save` merges and compares)
+### `save` 之更新與比對 (How `save` updates and compares)
 
-- 更新既有之列時逐欄合併，不論深度：庫內值與新值皆為一般物件者依鍵、皆為陣列者依索引往內合併；其餘以新值整個取代，如庫內為陣列而新值為物件，或新值為 `Date`、`Buffer`、型別陣列、`Map`、類別實例。
-- 本套件以 JSON 存檔，`Buffer`、型別陣列、`Map` 等讀回為一般物件，故庫內為此類值而新值為一般物件者仍往內合併；要整個取代者先存 `null` 再存新值。
+- 更新既有之列時，有給之欄以新值整個取代，不分純量、陣列、物件，不往內合併；未給之欄(含值為 `undefined` 者)保留庫內之值。
+- 只改物件欄之一個鍵者，先讀出再整欄寫回：
+
+  ```alias
+  let u = (await wo.select({ id: 'u1' }))[0]
+  await wo.save({ id: 'u1', conf: { ...u.conf, size: 14 } })
+  ```
+
+- 只存入列之自有可列舉欄位，原型上之欄位(如類別原型之 getter)不存入。
 - 存入後之內容與庫內相同者不寫入而回 `nModified: 0`，含 `Date`、`NaN`、`Map`、`Buffer` 等經 JSON 存入後會改變之值者亦同。
 - `option.autoInsert` 僅嚴格之 `false` 才不插入；未給或給了而不是布林者(`null`、`0`、`''` 等)取預設 `true`。
+
+### 讀回之型別與所給者不同之值 (Values that read back as another type)
+
+本套件以 JSON 存檔，下列之值於任何深度皆同；內容不存入者不報錯：
+
+| 給了之值 | 讀回 |
+|---|---|
+| `Date` | ISO 字串 |
+| `NaN`、`Infinity`、`-Infinity` | `null` |
+| `Buffer` | `{ type: 'Buffer', data: [1, 2] }`，`data` 為各位元組 |
+| `Uint8Array`、`Float64Array` 等型別陣列 | 以索引為鍵之物件，如 `{ '0': 1, '1': 2 }` |
+| `ArrayBuffer`、`SharedArrayBuffer`、`DataView`、`Blob`(含 `File`)、`Map`、`Set`、`RegExp`、`Error` | `{}`，內容不存入 |
+| `BigInt`，與元素為 `BigInt` 之型別陣列 | 不能存入，整批 reject |
+
+要保存二進位內容者，先自行轉為字串(如 Base64)。
 
 ### 字串良構 (Well-formed strings)
 
@@ -196,13 +218,20 @@ let wo2 = WOrm({ url: './_db', db: 'worm', cl: 'users', funLog: (label, safe, de
 
 原本被接受或被靜默放行之條件，現改為 reject，不設過渡期。
 
+- 變更(`save` 更新既有之列，晚於 1.0.113，不提供相容選項；現行規則見上文〈`save` 之更新與比對〉)：
+  1. **有給之欄以新值整個取代，不再往內合併**，`w-orm-*` 系列一致。受影響之寫法：以 `save` 只給物件欄之部分鍵，如 `save({ id, conf: { size: 14 } })`。原本 `conf` 之其餘鍵保留；現 `conf` 只剩 `size`，且不報錯。改法為先讀出再整欄寫回：`let u = (await w.select({ id }))[0]; await w.save({ id, conf: { ...u.conf, size: 14 } })`。
+  2. 陣列欄同：庫內為 `['a', 'b', 'c']` 而 `save({ id, tags: ['a'] })` 或 `tags: []` 者，原本依索引合併，不寫入而回 `nModified: 0`；現整個取代而回 `nModified: 1`。
+  3. 給了之物件或陣列內值為 `undefined` 者：原本保留庫內同名之巢狀鍵或同位置之元素；現不存入該鍵，陣列之元素存為 `null`。
+  4. 列之原型上之可列舉欄位：原本更新既有之列時存入；現不存入，與新增之列相同。
+  5. 名為 `__proto__` 之自有鍵，其值為物件或陣列者：原本更新既有之列時不存入；現存入，與新增之列相同。
+  6. 欄值內有名為 `__wrapped__` 之自有鍵者：原本更新既有之列時該筆 `ok: 0`；現照常更新。
 - 變更(輸入之列與未給之欄，晚於 1.0.112，`w-orm-*` 系列一致，不提供相容選項；現行規則見上文〈輸入之列與未給之欄〉)：
   1. `save` 之值為 `undefined` 之欄：原本庫內沒有該欄者(含巢狀物件內之鍵)每次皆寫入並回 `nModified: 1`；現視為未給，其餘內容相同者不寫入而回 `nModified: 0`。儲存內容不變(JSON 本不存該鍵)。以 `nModified` 計數者留意。
   2. 同一物件於一批內出現多次而未帶 `id`，如 `insert([row, row])`：原本 `insert` 只寫入一筆，`insertBulk` 整批 reject(`can not insertBulk by existed id[...]`)，`save` 只存成一筆；現各自補 `id`，寫入多筆。只要一筆者先行去除重複。
   3. 同一物件既為某一列，又為另一列之欄值：原本該欄值被補上 `id`；現欄值不變。
   4. `data` 為 `[{}]`：原本視為無數據，回 `{ n: 0, nInserted: 0, ok: 1 }` 或 `[]`；現為一列沒有主鍵之資料，`insert`、`insertBulk`、`save` 補 `id` 後寫入(`autoGenPk` 為 `false` 者整批 reject)，`del` 該筆 `ok: 0`。不要寫入空列者先行濾除；不在陣列內之 `{}` 仍為無數據。
   5. `save` 無數據(如 `[]`)，而 `option` 或 `option.autoInsert` 讀取即拋錯：原本回 `[]`；現整批 reject，訊息與事件同有數據時。
-  6. `save` 更新既有之列，某欄之庫內值為陣列而新值為一般物件、`Buffer` 或型別陣列者：原本依序為保留舊陣列、整批 reject、逐元素混入舊陣列；現以新值整個取代。兩者皆為一般物件或皆為陣列者不變，仍往內合併。
+  6. `save` 更新既有之列，某欄之庫內值為陣列而新值為一般物件、`Buffer` 或型別陣列者：原本依序為保留舊陣列、整批 reject、逐元素混入舊陣列；現以新值整個取代。兩者皆為一般物件或皆為陣列者，晚於 1.0.113 起亦以新值整個取代，見上一條。
   7. `save` 之列含 `Date`、`NaN`、`Map`、`Buffer` 等經 JSON 存入後會改變之值者：原本同值再存每次皆寫入並回 `nModified: 1`；現內容相同者不寫入而回 `nModified: 0`。以 `nModified` 計數者留意。
   8. `save` 之 `option.autoInsert` 為 `null`、`0`、`''`、`NaN`：原本視為 `false`，主鍵不存在者不插入；現取預設 `true` 而插入。不插入者須給 `false`。
   9. `save` 同批內同一 `id` 出現多次，且同一欄先後皆給 `Buffer` 或型別陣列者：原本 `Buffer` 令整批 reject，型別陣列存成陣列；現與分次呼叫之結果相同。

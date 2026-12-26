@@ -18,3 +18,4 @@
 | 2026-12-26 | 自有套件 | w-orm-lowdb、w-orm-level(`save`) | 欄值經 JSON 往返而改變者(`Date`、`NaN`、函數、`Map`、類別實例),內容相同時仍每次回 `nModified: 1` 並寫入;欲與 w-orm-lmdb 一致者,可改以 JSON 往返後之值比對.已修(同日,晚於本列) | 帳本 `rulebook_row.md` R-SAMEJSON-01 |
 | 2026-12-26 | 自有套件 | w-orm-lowdb、w-orm-level(`save` 之 `option.autoInsert`) | 其值本身不可讀(如已撤銷之 `Proxy`)者取預設 `true` 而不拒絕,w-orm-mongodb 為拒絕;是否收嚴待裁示 | 帳本 `rulebook_row.md`〈已知限制〉1 |
 | 2026-12-26 | 自有套件 | wsemi 或 w-orm 共用層(共用函數候選) | 承本日〈共用函數候選〉列: 另增 `src/mergeRow.mjs`(三套件相同)、`src/isSameJson.mjs`(w-orm-lowdb、w-orm-level 相同);抽出時一併評估 | 帳本 `rulebook_row.md`〈列處理函數〉 |
+| 2026-12-26 | 自有套件 | w-orm-level(`save`) | 承本日〈另增 `src/mergeRow.mjs`〉列: 該檔已刪(改為整欄取代,以一行表達),抽出共用函數時不含;更新既有列亦不再併入原型上之可列舉欄位 | 帳本 `rulebook_row.md` R-MERGETYPE-01 |

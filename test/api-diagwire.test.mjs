@@ -223,7 +223,7 @@ describe('api-diagwire', function() {
 
         //mkCounted, 類別實例之id為原型上之可列舉存取器, 讀取第limit次(含)起拋出含憑證之錯誤; st.reads為累計讀取次數:
         //2026-11-20(第569項olv569, 帳本R-PKOWN-01)起, 原型上之id屬繼承而非自有可列舉, 視為未帶:
-        //save之procPk照既有路徑取值1次後以自有資料屬性補主鍵, 其後之讀取站(良構檢核、kp、合併)讀的是自有屬性而不再經存取器(故不再有「複本之後之讀取站拋出外來值」之刺激:
+        //save之procPk照既有路徑取值1次後以自有資料屬性補主鍵, 其後之讀取站(良構檢核、kp、取值寫入)讀的是自有屬性而不再經存取器(故不再有「複本之後之讀取站拋出外來值」之刺激:
         //原落入逐筆err之遮罩通道(outMsg)已無使用端可達之刺激, 該站僅餘原始碼鎖定(unit-diaglog之err: outMsg(err)計數), 見帳本R-PKOWN-01之已知限制);
         //del整批取鍵與逐筆各經guardRead讀1次(共2次), 值為有效字串而繼承者該筆ok為0(invalid id: not a string)
         let mkCounted = (limit) => {

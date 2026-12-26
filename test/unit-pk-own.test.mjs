@@ -426,9 +426,9 @@ describe('pk own enumerable only', function() {
             assert.deepStrictEqual((await rows(t)).map((v) => v.id).sort(), [`inh-${k}`, `keep-${k}`].sort())
         })
 
-        //O6: 自有可列舉之id遇庫內同值之既有列: 行為不變(insert跳過、insertBulk整批reject、save合併更新、del刪除), 不論autoGenPk
+        //O6: 自有可列舉之id遇庫內同值之既有列: 行為不變(insert跳過、insertBulk整批reject、save更新、del刪除), 不論autoGenPk
         for (let autoGenPk of [true, false]) {
-            it(`own enumerable id with an existing same-valued row behaves as before: insert skips, insertBulk rejects, save merges (autoGenPk: ${autoGenPk})`, async function() {
+            it(`own enumerable id with an existing same-valued row behaves as before: insert skips, insertBulk rejects, save updates (autoGenPk: ${autoGenPk})`, async function() {
                 let t = mk({ autoGenPk })
                 let k = uniq()
                 await t.wo.insert({ id: `own-${k}`, name: `orig-${k}`, v: 1 })

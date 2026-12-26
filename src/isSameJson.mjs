@@ -1,4 +1,4 @@
-import isEqual from 'lodash-es/isEqual.js'
+import { isDeepStrictEqual } from 'util'
 
 
 //toText, 單一欄位存入之JSON文字; 沒有該欄, 或其值不會存入(undefined、函數、Symbol)者為'{}'
@@ -13,7 +13,7 @@ let isSameJson = (a, b) => {
     for (let k of new Set([...Object.keys(a), ...Object.keys(b)])) {
         let ta = toText(a, k)
         let tb = toText(b, k)
-        if (ta !== tb && !isEqual(JSON.parse(ta), JSON.parse(tb))) {
+        if (ta !== tb && !isDeepStrictEqual(JSON.parse(ta), JSON.parse(tb))) {
             return false
         }
     }

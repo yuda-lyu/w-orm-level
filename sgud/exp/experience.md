@@ -146,3 +146,11 @@
 - **現象**: 全庫連動跟跑 2 案紅,皆為 `api-diaglog`〈規則⑥〉之「console.log 第 1 次呼叫拋錯 → 斷言第 2 次補寫 `(標籤, '(unprintable)')`」案(change、error 兩站同一表驅動之 `it`);`res` 之斷言照過.wsemi 1.9.112 之 `getDiag` 改為先組好引數再呼叫 console 恰一次,console 拋錯即放棄(`getDiag.mjs` JSDoc〈出口〉段),`(unprintable)` 只剩「取細節拋錯」一途(同檔 inspect.custom 案即此,照綠).
 - **改斷言時要能分辨「不寫第二次」與「根本沒呼叫」**: 只斷言 `outs` 為 `[]` 時,「不呼叫 console」之錯誤實作也綠;另斷言呼叫次數恰 1 且第 1 次之引數為(該站標籤, 細節).以鏡像根對 wsemi `getDiag` 植入「恢復補寫」與「不呼叫 console」兩變異,新測試皆紅,舊測試對「恢復補寫」綠(證該變異忠實重現舊行為).
 - **鏡像根之輕量作法**: 鏡像只需 `src/`、`test/`(不含 `_tmp`)與 `node_modules/wsemi/{package.json,src}`(本套件 `src` 一律 `import 'wsemi/src/…'`,不經 `main` 之 UMD);其餘相依向上解析至 repo 之 `node_modules`,不必整份複製;mocha 以 repo 之 `node_modules/mocha/bin/mocha.js` 絕對路徑、鏡像根為 cwd 起(未實測 `npx` 於鏡像根之解析;為免其找不到本機 mocha 而外連,不用 `npx`).`dirBase` 為 cwd 相對(`./test/_tmp/…`),故夾具落在鏡像內.
+
+## `save` 以給了之欄整個取代(R-MERGETYPE-01 改寫)(2026-12-26)
+
+- **期望值取「該新值單獨存入另一列後讀回之值」**: 庫內 24 種 × 新值 24 種之全表不必逐格寫應然值,亦不取自被測之更新路徑;種類須含彼此前段相同之陣列與鍵互為子集之物件,否則往內合併與整個取代之結果相同而測不出.
+- **釘住舊行為之測試不只在合併專檔**: 除 `unit-savetype`、`unit-rowinput` 外,事件之 `data` 與 `res`、字串良構、原型上之欄位、名為 `__proto__` 之鍵、`src` 檔案清單之靜態掃描皆有.改 `src` 後先以原測試整套跑一次,逐一確認紅者之原因,比只搜 `merge` 字樣可靠.
+- **取 `vIn` 後之再檢核與其 `guardRead` 仍不可省**: 最外層之繼承存取器不再於更新時被讀取,但入口檢核讀取時可改寫自有欄位,巢狀非純物件之繼承存取器亦於再檢核時才讀到;以「第 N 次讀取才拋錯」列舉時,合併移除後每筆之讀取次數減少,下限斷言須同步(4 次改為 3 次).
+- **`{ ...vv, ...vIn }` 與 `Object.fromEntries` 皆以定義屬性建立**: 自有鍵 `__proto__` 為一般欄名而不改到原型;改寫成逐鍵賦值即失去此性質.
+- **`new SharedArrayBuffer(0).slice(0)` 於 V8 拋錯**(長度大於 0 者正常): 複製改以 `new Uint8Array(新).set(new Uint8Array(舊))`,且測試須含長度 0.

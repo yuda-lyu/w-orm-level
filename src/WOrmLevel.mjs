@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'util'
 import { Level } from 'level'
 import { Query } from 'mingo'
 import size from 'lodash-es/size.js'
@@ -5,8 +6,6 @@ import get from 'lodash-es/get.js'
 import each from 'lodash-es/each.js'
 import map from 'lodash-es/map.js'
 import filter from 'lodash-es/filter.js'
-import merge from 'lodash-es/merge.js'
-import isEqual from 'lodash-es/isEqual.js'
 import cloneDeep from 'lodash-es/cloneDeep.js'
 import isestr from 'wsemi/src/isestr.mjs'
 import isarr from 'wsemi/src/isarr.mjs'
@@ -27,7 +26,6 @@ import getStoragePaths from './getStoragePaths.mjs'
 import cloneRows from './cloneRows.mjs'
 import hasRows from './hasRows.mjs'
 import dropUndefined from './dropUndefined.mjs'
-import mergeRow from './mergeRow.mjs'
 import isSameJson from './isSameJson.mjs'
 
 
@@ -88,7 +86,7 @@ import isSameJson from './isSameJson.mjs'
  * 2. insert、insertBulk、save之值為undefined之欄視為未給：不存入該鍵(含巢狀物件內之鍵)，陣列內之undefined元素存為null；save既有之列保留庫內之值且不計為變更，須清空者給null；
  * 3. [{}]為一列沒有主鍵之資料：insert、insertBulk、save補id後寫入(autoGenPk為false者整批reject)，del該筆ok為0；[]、{}、[null]等無數據者回空結果，惟insert與save之option不可讀者仍整批reject；
  * 4. save同批內id相同者依輸入次序套用，以最後一筆為準；
- * 5. save更新既有之列時，庫內值與新值皆為一般物件或皆為陣列者往內合併，其餘以新值整個取代；存入後之內容與庫內相同者不寫入，nModified為0。
+ * 5. save更新既有之列時，有給之欄以新值整個取代，不分純量、陣列、物件，不往內合併；只要改物件欄之部分鍵者，先讀出再整欄寫回；存入後之內容與庫內相同者不寫入，nModified為0。
  *
  * 呼叫端給的值之可讀性(w-orm系列規則，帳本R-PROBE-01，用wsemi之chkReadable)：呼叫端給的資料(data)、選項(opt.url、opt.db、opt.cl、opt.useCache、opt.autoGenPk、option.returnList)、
  * selectByPk之pk與經類別實例原型上之存取器讀出之id(存取器自身拋錯者；其回傳之值屬繼承，視為未帶而不被探測，見上)，若為讀取即拋錯之值(已撤銷之Proxy、Symbol.toStringTag或陷阱拋錯者、單元素陣列之[0]存取器拋錯者等)，
@@ -687,15 +685,16 @@ function WOrmLevel(opt = {}) {
 
     //isSameStored, 兩列存入後之內容是否相同(帳本R-UNDEF-01、R-SAMEJSON-01): 值為undefined之欄不會存入(JSON), 故兩側皆先去除再比對;
     //仍不同者再以JSON存入後之內容比對(isSameJson): Date、NaN、Map等之值存入後會改變, 不如此則同值再存恆判為不同; 只於前者不同時才做, 內容相同者無額外成本;
+    //不用lodash之isEqual: 其遇自有鍵__wrapped__拋錯;
     //讀取拋錯者(未被cloneDeep複製之物件上之存取器)視為不同, 由其後之寫入以既有通道回報
     let isSameStored = (vm, vv) => {
-        if (isEqual(vm, vv)) {
-            return true
-        }
         try {
+            if (isDeepStrictEqual(vm, vv)) {
+                return true
+            }
             vm = dropUndefined(vm)
             vv = dropUndefined(vv)
-            return isEqual(vm, vv) || isSameJson(vm, vv)
+            return isDeepStrictEqual(vm, vv) || isSameJson(vm, vv)
         }
         catch (err) {
             return false
@@ -1197,10 +1196,10 @@ function WOrmLevel(opt = {}) {
     }
 
     /**
-     * 儲存數據，以主鍵為準更新既有數據，未給之欄位(含值為undefined者)保留；主鍵不存在且autoInsert為true時改為插入
+     * 儲存數據，以主鍵為準更新既有數據：有給之欄位(自有可列舉且值不為undefined)以新值整個取代，不分純量、陣列、物件，未給之欄位保留；主鍵不存在且autoInsert為true時改為插入
      *
      * 數據內任何深度之Date年份須介於0000-9999，範圍外(如new Date(8.64e15))整批reject且不寫入任何一筆(逐筆失敗之ok為0機制不適用)，規則同insert，詳見insert與README；
-     * autoInsert為false而主鍵不存在(不會寫入)者亦先經同一檢核；合併與覆寫路徑寫入之Date皆來自已檢核之數據，已存在於資料庫之字串不檢核
+     * autoInsert為false而主鍵不存在(不會寫入)者亦先經同一檢核；寫入之Date皆來自已檢核之數據，已存在於資料庫之字串不檢核
      *
      * @memberOf WOrmLevel
      * @param {Object|Array} data 輸入數據物件或陣列；各筆主鍵id未帶(含繼承而非自有可列舉者)依autoGenPk補值或整批reject，給了而非字串者該筆ok為0並附err(訊息invalid id: not a string at [data[k].id])，詳見類別說明
@@ -1245,7 +1244,7 @@ function WOrmLevel(opt = {}) {
             //check id
             data = procPk(data, 'save')
 
-            //check Date, 複本內任何深度之Date年份須介於0000-9999, 範圍外整批reject(帳本R-DATE-01); 合併與覆寫路徑之Date皆來自此複本
+            //check Date, 複本內任何深度之Date年份須介於0000-9999, 範圍外整批reject(帳本R-DATE-01); 其後寫入之Date皆來自此複本
             guardRead(() => chkDataDate(data))
 
             //msgs, 各筆主鍵(併入NUL)與資料之良構檢核結果(合格者為null), 於任何讀取與寫入之前完成, 只用上方cloneDeep之複本;
@@ -1288,22 +1287,22 @@ function WOrmLevel(opt = {}) {
                         //vv, 現值; 本批前筆所寫入者取其存入後之內容
                         let vv = news.has(v.id) ? toStored(kp.get(v.id)) : kp.get(v.id)
 
-                        //vIn, 以merge(lodash)讀取v一次所得之純資料物件, 檢核之並以之合併: merge以keysIn取值, 會讀到繼承之可列舉存取器(類別實例之原型上),
-                        //其每次讀取可回不同值, 上方對複本之檢核與此處合併所讀者未必相同, 故檢查之值即合併之值; 不合格者該筆ok為0(尚未排入ops)
+                        //vIn, 有給之欄: v之自有可列舉欄位去除值為undefined者(帳本R-MERGETYPE-01), 原型上之欄位不屬該列(同insert);
+                        //取得後再檢核一次, 令檢查之值即寫入之值: 上方對複本之檢核會讀到原型上之存取器, 其被讀取時可改寫自有欄位; 不合格者該筆ok為0(尚未排入ops)
                         //只檢核來自輸入者(vIn), 不檢核現值vv之既有內容: 舊資料之孤立代理字元不遷移(level之JSON值保真而留存), 不得使對該列之無關更新被拒
-                        let vIn = guardRead(() => merge({}, v))
+                        let vIn = guardRead(() => Object.fromEntries(Object.entries(v).filter((e) => e[1] !== undefined)))
                         let eIn = guardRead(() => chkOrmData(vIn, { root: `data[${k}]` }))
                         if (eIn !== null) {
                             throw mkOwnErr(`invalid data: ${eIn.reason} at [${eIn.path}]`)
                         }
 
-                        //vm, 合併後之結果, 另建新物件以免污染原數據; 只有兩者皆為一般物件或皆為陣列時往內合併, 其餘以新值取代(見mergeRow, 帳本R-MERGETYPE-01)
-                        let vm = mergeRow(vv, vIn)
+                        //vm, 更新後之列, 另建新物件以免污染原數據: 有給之欄以新值整個取代, 未給之欄保留現值(帳本R-MERGETYPE-01)
+                        let vm = { ...vv, ...vIn }
 
-                        //判定基準為[合併後結果與現值相同], 而非[待寫入物件與現值全等],
+                        //判定基準為[更新後之列與現值相同], 而非[待寫入物件與現值全等],
                         //令nModified忠實反映是否真的寫入, 僅給部份欄位且值皆相同者不應回報已修改
                         if (isSameStored(vm, vv)) {
-                            //合併後與現值相同不須寫入, 惟已命中v.id故n為1
+                            //更新後與現值相同不須寫入, 惟已命中v.id故n為1
                             rest = {
                                 n: 1,
                                 nInserted: 0,
@@ -1312,7 +1311,7 @@ function WOrmLevel(opt = {}) {
                             }
                         }
                         else {
-                            //合併後與現值不同須更新
+                            //更新後與現值不同須寫入
 
                             //update
                             ops.push({ type: 'put', key: v.id, value: vm })
