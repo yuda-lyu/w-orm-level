@@ -81,7 +81,7 @@
 <p>change事件，參數為(mode, data, res)，於資料實際異動成功後發出：
 mode為操作別字串，可為'insert'、'insertBulk'、'save'、'del'、'delAll'；save內若逐筆走自動插入則該筆另發出mode為'insert'之事件。
 data為本次操作之輸入數據，delAll固定為null。
-res為本次操作之回傳結果。
+res為本次操作之回傳結果之複本，改寫之不影響回傳值。
 逐筆函數以整批為單位發出一次而不逐筆發出，select與selectByPk不發出本事件。</p>
 <p>error事件，參數為(mode, data, err)，於操作發生錯誤時發出：
 mode為操作別字串，可為'select'、'selectByPk'、'insert'、'insertBulk'、'save'、'del'、'delAll'。
@@ -109,6 +109,10 @@ insert、insertBulk、save與del因呼叫端給的值不可讀(讀取即拋錯�
 原因為string contains lone surrogate、string contains NUL(僅主鍵)、not a string或string is empty(del之id未給、非字串或空字串)。
 U+FFFD本身與成對代理(emoji等)為良構，照常接受。既有資料不遷移，檢出與清除法見README。</li>
 </ol>
+<p>決定儲存位置之設定(w-orm系列規則): opt.url、opt.db、opt.cl給了而不是有內容之字串(數字、布林、物件、空字串等)者，建構時同步throw，訊息為invalid opt.&lt;名&gt;: must be a non-empty string；
+opt本身給了而不是物件(字串、數字、函數、陣列、Map等)者為invalid opt: must be an object。皆先於建立任何檔案與資料夾，訊息不含輸入值，不改用預設(否則資料寫進沒有人指定之位置而沒有提示)。
+undefined與null為未給，取預設；只有空白之字串照收；類別實例、無原型物件等照收，繼承而來之鍵亦讀取。
+三者之任一段(以/與\分段)以點結尾者(如'k.'、'a./b')為invalid opt.&lt;名&gt;: must not end with a dot，段落為.或..者照收：Windows去除結尾之點，'k'與'k.'落到同一資料夾而兩個資料表寫在一起，全平台一律拒絕。</p>
 <p>主鍵(id)之未帶與給了(w-orm系列規則，帳本R-PKGIVEN-01)：只有id為undefined、null、空字串(含鍵不存在)視為未帶，autoGenPk為true時自動產生，
 為false時整批reject(save亦然，不降為逐筆)，訊息為can not &lt;入口&gt; by data[k] without valid id when autoGenPk is false；其餘一律視為給了，
 給了而非字串(數字、布林、物件、陣列、String包裝物件、Symbol、BigInt等)者不補值亦不替換為新產生之主鍵(主鍵為資料之身分，給了錯值卻換成新主鍵寫入，事後無從對應)，
@@ -127,13 +131,15 @@ insert與insertBulk整批reject(error事件於reject之前恰一次、不發chan
 <li>save同批內id相同者依輸入次序套用，以最後一筆為準；</li>
 <li>save更新既有之列時，有給之欄以新值整個取代，不分純量、陣列、物件，不往內合併；只要改物件欄之部分鍵者，先讀出再整欄寫回；存入後之內容與庫內相同者不寫入，nModified為0。</li>
 </ol>
-<p>呼叫端給的值之可讀性(w-orm系列規則，帳本R-PROBE-01，用wsemi之chkReadable)：呼叫端給的資料(data)、選項(opt.url、opt.db、opt.cl、opt.useCache、opt.autoGenPk、option.returnList)、
+<p>輸入之複製時點(w-orm系列規則，帳本R-ORMSTR-01規則5)：insert、insertBulk、save、del之data與option，以及select、delAll之find，皆於呼叫當下(回傳Promise之前)讀取並複製，
+呼叫返回後改動所給之物件(含Buffer之內容)不影響該次操作，排隊中之每次呼叫各持有一份複本；資料與選項不可讀者之拒絕仍於輪到時回報，條件不合者則於呼叫當下即拒絕。資料內之Error、URL與帶自訂型別標籤(Symbol.toStringTag)之物件不複製而沿用原物件，其內容於呼叫後改動者仍會寫入。</p>
+<p>呼叫端給的值之可讀性(w-orm系列規則，帳本R-PROBE-01，用wsemi之chkReadable)：呼叫端給的資料(data)、選項(opt.url、opt.db、opt.cl、opt.useCache、opt.autoGenPk、option.returnList、option.autoInsert)、
 selectByPk之pk與經類別實例原型上之存取器讀出之id(存取器自身拋錯者；其回傳之值屬繼承，視為未帶而不被探測，見上)，若為讀取即拋錯之值(已撤銷之Proxy、Symbol.toStringTag或陷阱拋錯者、單元素陣列之[0]存取器拋錯者等)，
 走各入口既有之失敗通道(寫入入口與selectByPk為error事件恰一次後reject、資料庫不變，建構為同步throw)，訊息為固定詞彙invalid &lt;名稱&gt;: must be a readable value，
-不含拋出者之原訊息與值，亦不轉出呼叫端物件(存取器、Proxy陷阱、巢狀值)拋出之文字；可讀而型別不符者行為不變(輸入無效早退、查無數據、選項採忽略)。名稱依拒絕之處：</p>
+不含拋出者之原訊息與值，亦不轉出呼叫端物件(存取器、Proxy陷阱、巢狀值)拋出之文字；可讀而型別不符者行為不變(輸入無效早退、查無數據、選項採忽略；opt本身與opt.url、opt.db、opt.cl則拒絕，見上述決定儲存位置之設定)。名稱依拒絕之處：</p>
 <ol>
 <li>選項容器本身不可讀(opt或option為已撤銷之Proxy、get陷阱或Symbol.toStringTag拋錯者，讀其成員即拋錯)：invalid opt(建構)、invalid option(insert與save之option)；</li>
-<li>容器可讀而其成員之讀取拋錯(拋錯之存取器，或僅對該鍵拋錯之get陷阱)：invalid opt.&lt;名&gt;(建構)、invalid option.returnList、invalid option.autoInsert；opt.&lt;名&gt;與option.returnList之值本身不可讀者名稱同(option.autoInsert只取真值，不檢其值之可讀性)；</li>
+<li>容器可讀而其成員之讀取拋錯(拋錯之存取器，或僅對該鍵拋錯之get陷阱)：invalid opt.&lt;名&gt;(建構)、invalid option.returnList、invalid option.autoInsert；opt.&lt;名&gt;、option.returnList與option.autoInsert之值本身不可讀者名稱同；</li>
 <li>資料不可讀(含複製階段之巢狀不可讀值：資料內之id、列之成員、陣列其後之元素、各欄為已撤銷之Proxy或拋錯之存取器、複本原型上拋錯之存取器、原型為null之Date、過深之巢狀等；
 複製、補主鍵之指派與良構檢核讀取複本時拋錯者不分頂層與巢狀一律同詞彙)：invalid data；</li>
 <li>selectByPk之pk不可讀：invalid pk(可讀而非字串者回null)。
@@ -163,7 +169,7 @@ errCode僅在拋出值之自有資料屬性code為wsemi明列之機器代碼(lib
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line131">line 131</a>
+        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line140">line 140</a>
     </li></ul></dd>
     
 
@@ -272,7 +278,7 @@ errCode僅在拋出值之自有資料屬性code為wsemi明列之機器代碼(lib
                 </td>
             
 
-            <td class="description last"><p>輸入設定物件，預設{}；讀取即拋錯者(opt本身不可讀，或成員為拋錯之存取器)建構時同步throw(invalid opt: must be a readable value、invalid opt.&lt;名&gt;: must be a readable value)</p>
+            <td class="description last"><p>輸入設定物件，預設{}；給了而不是物件者建構時throw，讀取即拋錯者(opt本身不可讀，或成員為拋錯之存取器)建構時同步throw(invalid opt: must be a readable value、invalid opt.&lt;名&gt;: must be a readable value)</p>
                 <h6>Properties</h6>
                 
 
@@ -335,7 +341,7 @@ errCode僅在拋出值之自有資料屬性code為wsemi明列之機器代碼(lib
                 </td>
             
 
-            <td class="description last"><p>輸入資料庫用資料夾字串，預設'./_db'；含孤立代理字元者建構時throw</p></td>
+            <td class="description last"><p>輸入資料庫用資料夾字串，預設'./_db'；給了而不是有內容之字串，含孤立代理字元，或任一段以點結尾者，建構時throw，不改用預設</p></td>
         </tr>
 
     
@@ -375,7 +381,7 @@ errCode僅在拋出值之自有資料屬性code為wsemi明列之機器代碼(lib
                 </td>
             
 
-            <td class="description last"><p>輸入使用資料庫名稱字串，預設'worm'；含孤立代理字元者建構時throw</p></td>
+            <td class="description last"><p>輸入使用資料庫名稱字串，預設'worm'；給了而不是有內容之字串，含孤立代理字元，或任一段以點結尾者，建構時throw</p></td>
         </tr>
 
     
@@ -415,7 +421,7 @@ errCode僅在拋出值之自有資料屬性code為wsemi明列之機器代碼(lib
                 </td>
             
 
-            <td class="description last"><p>輸入使用資料表名稱字串，預設'test'；含孤立代理字元者建構時throw</p></td>
+            <td class="description last"><p>輸入使用資料表名稱字串，預設'test'；給了而不是有內容之字串，含孤立代理字元，或任一段以點結尾者，建構時throw</p></td>
         </tr>
 
     
@@ -671,7 +677,7 @@ errCode僅在拋出值之自有資料屬性code為wsemi明列之機器代碼(lib
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line1772">line 1772</a>
+        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line1789">line 1789</a>
     </li></ul></dd>
     
 
@@ -804,7 +810,7 @@ Date條件於本後端轉為ISO字串後以字典序比較(與字串型欄位亦
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line1666">line 1666</a>
+        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line1683">line 1683</a>
     </li></ul></dd>
     
 
@@ -982,7 +988,7 @@ Date條件於本後端轉為ISO字串後以字典序比較(與字串型欄位亦
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line1447">line 1447</a>
+        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line1464">line 1464</a>
     </li></ul></dd>
     
 
@@ -1148,7 +1154,7 @@ Date條件於本後端轉為ISO字串後以字典序比較(與字串型欄位亦
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line1083">line 1083</a>
+        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line1108">line 1108</a>
     </li></ul></dd>
     
 
@@ -1313,7 +1319,7 @@ Date條件於本後端轉為ISO字串後以字典序比較(與字串型欄位亦
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line918">line 918</a>
+        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line954">line 954</a>
     </li></ul></dd>
     
 
@@ -1602,7 +1608,7 @@ autoInsert為false而主鍵不存在(不會寫入)者亦先經同一檢核；寫
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line1210">line 1210</a>
+        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line1235">line 1235</a>
     </li></ul></dd>
     
 
@@ -1750,7 +1756,7 @@ autoInsert為false而主鍵不存在(不會寫入)者亦先經同一檢核；寫
                 </td>
             
 
-            <td class="description last"><p>輸入設定物件，預設為{}；讀取即拋錯者(option本身不可讀，或成員為拋錯之存取器)整批reject(invalid option: must be a readable value、invalid option.autoInsert: must be a readable value)</p>
+            <td class="description last"><p>輸入設定物件，預設為{}；讀取即拋錯者(option本身不可讀，或成員為拋錯之存取器或不可讀之值)整批reject(invalid option: must be a readable value、invalid option.autoInsert: must be a readable value)</p>
                 <h6>Properties</h6>
                 
 
@@ -1813,7 +1819,7 @@ autoInsert為false而主鍵不存在(不會寫入)者亦先經同一檢核；寫
                 </td>
             
 
-            <td class="description last"><p>輸入是否於儲存時發現原本無數據，則自動改以插入處理，預設為true；僅嚴格給false才不插入，其餘值(含null、0、''、'false')一律視同true</p></td>
+            <td class="description last"><p>輸入是否於儲存時發現原本無數據，則自動改以插入處理，預設為true；僅嚴格給false才不插入，其餘可讀之值(含null、0、''、'false')一律視同true，值本身不可讀者整批reject(invalid option.autoInsert: must be a readable value)</p></td>
         </tr>
 
     
@@ -1890,7 +1896,7 @@ autoInsert為false而主鍵不存在(不會寫入)者亦先經同一檢核；寫
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line840">line 840</a>
+        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line876">line 876</a>
     </li></ul></dd>
     
 
@@ -2050,7 +2056,7 @@ autoInsert為false而主鍵不存在(不會寫入)者亦先經同一檢核；寫
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line768">line 768</a>
+        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line804">line 804</a>
     </li></ul></dd>
     
 
@@ -2235,7 +2241,7 @@ select亦納入序列化，令其不致與寫入之批次替換交錯。</p>
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line318">line 318</a>
+        <a href="WOrmLevel.mjs.html">WOrmLevel.mjs</a>, <a href="WOrmLevel.mjs.html#line312">line 312</a>
     </li></ul></dd>
     
 
@@ -2319,7 +2325,7 @@ select亦納入序列化，令其不致與寫入之批次替換交錯。</p>
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sun Dec 27 2026 00:29:48 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sun Dec 27 2026 16:49:48 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

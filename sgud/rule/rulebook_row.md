@@ -17,7 +17,7 @@ R-MERGETYPE-01、R-SAMEJSON-01、R-AUTOINS-01 只涉及 `save`,已套.`select`�
 
 ## 列處理函數
 
-`src/cloneRows.mjs`、`src/hasRows.mjs`、`src/dropUndefined.mjs` 於 w-orm-lowdb、w-orm-level、w-orm-lmdb 檔名與內容相同,`src/isSameJson.mjs` 於 w-orm-lowdb、w-orm-level 相同;改其一須各套件同步.wsemi 尚無等價之函數.
+`src/cloneRows.mjs`、`src/hasRows.mjs`、`src/dropUndefined.mjs`(另 `src/chkStoreOpt.mjs`,R-STOREOPT-01)於 w-orm-lowdb、w-orm-level、w-orm-lmdb 檔名與內容相同,`src/isSameJson.mjs` 於 w-orm-lowdb、w-orm-level 相同;改其一須各套件同步.wsemi 尚無等價之函數.
 
 | 函數 | 行為 |
 |---|---|
@@ -35,7 +35,7 @@ R-MERGETYPE-01、R-SAMEJSON-01、R-AUTOINS-01 只涉及 `save`,已套.`select`�
 3. 作法為逐元素各自深拷貝(`cloneRows`):`cloneDeep` 對整個陣列只呼叫一次時,重複出現之物件於複本內仍為同一物件,`procPk` 寫入其一即改到其他.
 4. 各元素置於陣列內複製(`cloneDeepWith([v], …)[0]`),不以 `v` 為頂層:後者對頂層之函數與 `Error` 回傳空物件,會被當成沒有主鍵之列而寫入.
 
-**盤點指令**:`cloneRows\(` 1(`copyData` 內);`data = copyData\(data\)` 4;`cloneDeep\(` 2,皆為讀取側(快取之複本).新增會寫入呼叫端之列之入口,須經 `cloneRows`.
+**盤點指令**:`cloneRows\(` 1(`copyData` 內);`copyData\(data\)` 1(`copyIn` 內,四個寫入入口共用);`cloneDeep\(` 2,皆為讀取側(快取之複本).新增會寫入呼叫端之列之入口,須經 `cloneRows`.
 
 ## R-UNDEF-01 寫入之值為 `undefined` 之欄視為未給
 
@@ -68,9 +68,9 @@ R-MERGETYPE-01、R-SAMEJSON-01、R-AUTOINS-01 只涉及 `save`,已套.`select`�
 
 1. `insert`、`save` 之 `option` 讀取即拋錯者,不論有無數據一律整批 `reject`,訊息與事件同有數據時.
 2. `save` 之讀取順序為先 `data`(判定與複製)後 `option`,`insert` 相反,兩者皆不可讀時各報先讀者;本規則不改此順序.
-3. `save` 之作法:以 `bRows` 記下有無數據,無數據者略過複製,讀取 `option` 之後才回傳空陣列.
+3. `save` 之作法:`saveIn` 先判定並複製 `data`(無數據者為 `null`)、再讀取 `option`;`saveCore` 取得兩者之後才就 `null` 回傳空陣列.
 
-**盤點指令**:`if \(!bRows\)` 2(略過複製、讀取 `option` 之後回傳).新增有選項之入口,無數據之回傳須在選項檢核之後.
+**盤點指令**:`if \(data === null\)` 4(四個寫入入口各一,皆在 `getIn()` 之後).新增有選項之入口,無數據之回傳須在選項檢核之後.
 
 ## R-SAMEPK-01 `save` 同批同主鍵者以最後一筆為準
 
@@ -121,9 +121,25 @@ R-MERGETYPE-01、R-SAMEJSON-01、R-AUTOINS-01 只涉及 `save`,已套.`select`�
 
 ## R-AUTOINS-01 `option.autoInsert` 僅嚴格之 `false` 才不插入
 
-**規則句**:未給或給了而不是布林者(`null`、`0`、`''`、`NaN`、`'false'` 等)一律取預設 `true`,與 w-orm-lmdb、w-orm-mdb、w-orm-mongodb 一致;不以真假值判定.讀取即拋錯者仍依 R-EMPTYOPT-01 整批 `reject`.
+**規則句**:未給或給了而不是布林者(`null`、`0`、`''`、`NaN`、`'false'` 等)一律取預設 `true`,與 w-orm-lmdb、w-orm-mdb、w-orm-mongodb 一致;不以真假值判定.讀取即拋錯者,及值本身不可讀者(已撤銷之 `Proxy` 等,2026-12-27 起),依 R-EMPTYOPT-01 整批 `reject`,訊息為 `invalid option.autoInsert: must be a readable value`.
 
-**盤點指令**:`'autoInsert'` 1 列,其比較為 `!== false`.
+**盤點指令**:`'autoInsert'` 1 列,經 `getOptBol` 取值.
+
+## R-VIEWBYTES-01 複製所得之位元組值不與呼叫端共用記憶體
+
+**規則句**(編號沿用 w-orm-lmdb 帳本之同名條目;其餘各條屬該套件之儲存格式,本套件不適用)
+
+3. `cloneRows` 複製之 `Buffer`、型別陣列、`DataView`、`ArrayBuffer` 皆為新配置之記憶體,直接使用 `src` 與打包後之 `dist` 相同.
+   - 作法:`Buffer` 由 `cloneRows` 自行複製,不交給 lodash:打包後之 `dist` 內,lodash 依有無 `exports` 與 `module` 判定而以 `buffer.slice()` 複製 `Buffer`,所得與原值共用記憶體;直接使用 `src` 時則不然,故測試須含打包後之條件.
+   - 可觀察之後果:打包後改前,呼叫後而寫入完成前改動 `Buffer`(例如重複使用同一個 `Buffer`)者,存入改動後之位元組,與同列之陣列欄不一致;現皆存入複製當下者.存入之格式(JSON)不變.
+
+**盤點指令**:`src/cloneRows.mjs` 於三套件以 `sha1sum` 比對,預期相同.
+
+## R-EVENTRES-01 `change` 事件之 `res` 為複本
+
+**規則句**:`emitChange` 交給監聽者之 `res` 為 `cloneDeep(res)`,監聽者改寫之不影響該次操作之回傳值與其後之事件;沒有監聽者時不複製.w-orm 系列一致.
+
+**盤點指令**:`ee\.emit\('change'` 1,其第三引數為 `cloneDeep(res)`.
 
 ## 對應測試
 
@@ -132,11 +148,13 @@ R-MERGETYPE-01、R-SAMEJSON-01、R-AUTOINS-01 只涉及 `save`,已套.`select`�
 | `test/unit-rowinput.test.mjs` | 116 案(對 1.0.113 之 `src` 為 2 紅、114 綠):五條規則 × 各入口、儲存內容於關閉後以 `level` 直讀資料庫、事件、呼叫端物件不被改寫、無數據之其餘形態 |
 | `test/unit-rowfuncs.test.mjs` | `cloneRows`、`hasRows`、`dropUndefined` 之行為 16 案;與另二套件之同名檔相同 |
 | `test/unit-savetype.test.mjs` | 109 案(其中 `__wrapped__` 1 案後增;前 108 案對 1.0.113 之 `src` 為 47 紅、61 綠):R-MERGETYPE-01 全表與同批兩列、陣列縮短與置空、巢狀 `undefined`、原型上之欄位、自有鍵 `__proto__` 與 `constructor`、輸入與讀回者不共用參照,R-SAMEJSON-01 之 14 種值與對照,R-AUTOINS-01 之各種給值,`isSameJson` 之行為 |
+| `test/unit-event-res.test.mjs` | R-EVENTRES-01:四個寫入函數、`delAll`,及 `save` 逐筆插入之 `insert` 事件,監聽者改寫 `res` 後回傳值不變 |
+| `test/unit-bufcopy.test.mjs` | R-VIEWBYTES-01:以直接使用 `src` 與打包後之條件各跑一次 |
 
 **變異**:建立時於副本對 R-ROWUNIT-01 至 R-SAMEPK-01 逐點改回或改壞 31 項(四入口之判定與複製、`save` 之回傳時點與比對、各函數之分支),全數轉紅.R-MERGETYPE-01、R-SAMEJSON-01 現行作法逐點改回或改壞 18 項(往內合併之三種寫法、未給之欄不保留、`undefined` 之二種處置、比對之三種改法、同批現值、入口不複製、原型上之欄位、逐鍵賦值、再檢核、`SharedArrayBuffer` 之複製),全數轉紅.
 
 ## 已知限制
 
-1. `option` 可讀而 `option.autoInsert` 之值本身不可讀(如已撤銷之 `Proxy`)者,不論有無數據皆取真值而不拒絕.既有行為;w-orm-lmdb 亦不拒絕,w-orm-mongodb 拒絕.
+1. (已解,2026-12-27)`option.autoInsert` 之值本身不可讀者,不論有無數據皆整批拒絕(R-AUTOINS-01).
 2. `data` 為 `Array` 之子類別實例者,事件所收之 `data` 為一般陣列(修改前 `autoGenPk` 為 `false` 時為該子類別);結果與儲存內容不變.
 3. 物件欄之鍵序不計為內容:只有鍵序不同者不寫入,庫內保留原鍵序.

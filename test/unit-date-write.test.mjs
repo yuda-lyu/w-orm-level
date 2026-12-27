@@ -530,9 +530,9 @@ describe('date-write', function() {
         }
     }
 
-    //呼叫之後、佇列執行之前呼叫端改動Date: 不變式「資料庫內不得出現範圍外Date字串」(檢核須針對實際寫入之值)
+    //呼叫之後、佇列執行之前呼叫端改動Date: 檢核與寫入皆依呼叫當時之值(帳本R-ORMSTR-01之複製時點), 改動後之值不影響成敗亦不進資料庫
     for (let entry of entries) {
-        it(`should never store an out-of-range time set on the same Date object after the call for ${entry.name}`, async function() {
+        it(`should not see an out-of-range time set on the same Date object after the call for ${entry.name}`, async function() {
             await reset(entry)
             let d = ok()
             let data = { id: 'p0', t: d }
@@ -543,26 +543,22 @@ describe('date-write', function() {
             })
             let all = JSON.stringify(await snap())
             assert.strict.ok(all.indexOf('+275760') < 0, 'no out-of-range string in database')
-            if (!out.ok) {
-                assert.strict.equal(out.err.message, expectMsg('data[0].t'))
-            }
+            assert.strict.equal(out.ok, true)
         })
-        it(`should never store an out-of-range Date set after the call for ${entry.name}`, async function() {
+        it(`should not see an out-of-range Date set after the call for ${entry.name}`, async function() {
             await reset(entry)
             let data = { id: 'p0', t: ok(), arr: [ok()] }
             let out = await ob.run(() => {
                 let pm = entry.call(wo, data)
-                data.t = D(MS.big) //呼叫之後同步改動, 佇列執行時才複製與檢核
+                data.t = D(MS.big)
                 data.arr[0] = D(MS.small)
                 return pm
             })
             let all = JSON.stringify(await snap())
             assert.strict.ok(all.indexOf('+275760') < 0 && all.indexOf('-271821') < 0, 'no out-of-range string in database')
-            if (!out.ok) {
-                assert.strict.equal(out.err.message, expectMsg('data[0].t'))
-            }
+            assert.strict.equal(out.ok, true)
         })
-        it(`should never store an out-of-range Date that is replaced after the call for ${entry.name}`, async function() {
+        it(`should still reject an out-of-range Date that is replaced after the call for ${entry.name}`, async function() {
             await reset(entry)
             let data = { id: 'p0', t: D(MS.big) }
             let out = await ob.run(() => {
@@ -572,9 +568,8 @@ describe('date-write', function() {
             })
             let all = JSON.stringify(await snap())
             assert.strict.ok(all.indexOf('+275760') < 0, 'no out-of-range string in database')
-            if (!out.ok) {
-                assert.strict.equal(out.err.message, expectMsg('data[0].t'))
-            }
+            assert.strict.equal(out.ok, false)
+            assert.strict.equal(out.err.message, expectMsg('data[0].t'))
         })
     }
 

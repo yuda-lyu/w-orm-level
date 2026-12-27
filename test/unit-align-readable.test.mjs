@@ -236,6 +236,17 @@ describe('align-readable', function() {
                     })
                 }
             }
+
+            //值本身不可讀: 整批拒絕(帳本R-AUTOINS-01), 無數據者亦同(帳本R-EMPTYOPT-01)
+            for (let [nm, mkv] of [['a revoked Proxy', proxyRevoked], ['a Proxy whose toStringTag read throws', proxyTagThrows]]) {
+                for (let [nd, data] of [['rows', [{ id: 'o2' }, { id: 'seed1', a: 2 }]], ['an empty batch', []]]) {
+                    it(`save: option.autoInsert is ${nm}, ${nd}: rejects invalid option.autoInsert`, async function() {
+                        let snapBefore = await snap(wo)
+                        let out = await ob.run(() => wo.save(data, { autoInsert: mkv() }))
+                        await chkRej(wo, out, 'save', rd('option.autoInsert'), snapBefore)
+                    })
+                }
+            }
         })
 
         describe('one-element array data whose [0] getter throws (read by this package inside try)', function() {
@@ -615,16 +626,19 @@ describe('align-readable', function() {
     //src不得殘留原錯誤之交出路徑: 複製與讀取站點皆經固定詞彙之包裝(原始碼鎖定, 行為由上列案例驗證)
     describe('source: the copy and read sites go through the fixed-message wrappers', function() {
         let code = fs.readFileSync('./src/WOrmLevel.mjs', 'utf8').split('\n').filter((ln) => !/^\s*\/\//.test(ln)).join('\n')
-        it('cloneDeep is called directly only for the 2 useCache copies, cloneRows only inside copyData; get(opt/option, ...) only inside getOptVal and getOpt; the post-copy reads are wrapped by guardRead', function() {
-            assert.strict.equal((code.match(/\bcloneDeep\(/g) || []).length, 2, 'the 2 useCache copies in getData')
+        it('cloneDeep is called directly only for the 2 useCache copies and the res of the change event, cloneRows only inside copyData; get(opt/option, ...) only inside getOptVal and getOpt; the post-copy reads are wrapped by guardRead', function() {
+            assert.strict.equal((code.match(/\bcloneDeep\(/g) || []).length, 3, 'the 2 useCache copies in getData and the res in emitChange')
             assert.strict.equal((code.match(/\bcloneRows\(/g) || []).length, 1, 'copyData (R-ROWUNIT-01)')
             assert.strict.equal((code.match(/\bguardRead\(/g) || []).length, 10, 'chkDataDate 3 + procWellFormed 2 + save msgs 1 + save given fields 1 + save chkOrmData on the given fields 1 + del id reads 2 (the definition is not a call)')
             assert.strict.equal((code.match(/\bdata = clone(Deep|Rows)\(/g) || []).length, 0, 'no direct cloneDeep(data) or cloneRows(data) at the write entries')
-            assert.strict.equal((code.match(/\bdata = copyData\(data\)/g) || []).length, 4, 'the 4 write entries copy through copyData')
+            assert.strict.equal((code.match(/\bcopyData\(/g) || []).length, 1, 'copyData is called only inside copyIn')
+            assert.strict.equal((code.match(/\bcopyIn\(data\)/g) || []).length, 3, 'insertIn, saveIn and rowsIn')
+            assert.deepStrictEqual(code.match(/\blet getIn = .*$/gm), ['let getIn = insertIn(data, option)', 'let getIn = rowsIn(data)', 'let getIn = saveIn(data, option)', 'let getIn = rowsIn(data)'], 'the 4 write entries read their input before queueing')
             assert.strict.equal((code.match(/\bget\(opt,/g) || []).length, 1, 'get(opt, ...) once (getOptVal)')
             assert.strict.equal((code.match(/\bget\(option,/g) || []).length, 1, 'get(option, ...) once (getOpt)')
             assert.strict.equal((code.match(/\bgetOptVal\('/g) || []).length, 5)
-            assert.strict.equal((code.match(/\bgetOpt\(option, '/g) || []).length, 2)
+            assert.strict.equal((code.match(/\bgetOptBol\(option, '/g) || []).length, 2)
+            assert.strict.equal((code.match(/\bgetOpt\(/g) || []).length, 1, 'getOpt is called only inside getOptBol')
         })
     })
 })

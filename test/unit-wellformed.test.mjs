@@ -4,7 +4,6 @@ import path from 'path'
 import w from 'wsemi'
 import { Level } from 'level'
 import cvStrCases from 'wsemi/src/_cvOrmStrCases.mjs'
-import chkOrmData from 'wsemi/src/chkOrmData.mjs'
 import WOrm from '../src/WOrmLevel.mjs'
 
 
@@ -34,7 +33,6 @@ describe('wellformed', function() {
     let seq = 0
     let nSkipGfs = 0
     let nRan = 0
-    let nInvariant = 0
 
     //freshBackend, 每案全新資料表; 以wo.close之包裝於關閉後刪除該資料夾(數千案不刪將累積大量檔案)
     let freshBackend = (extraOpt = {}) => {
@@ -101,30 +99,6 @@ describe('wellformed', function() {
             }
             catch (err) {
                 rej = err
-            }
-
-            if (c.afterCall) {
-                //呼叫後立即改動原輸入(group='toctou' mutate-after-call): level於操作開始(序列化佇列輪到時)才cloneDeep輸入(帳本R-WRITE-ERR-01規則1: 前置處理全在Core之try內,
-                //外殼不讀輸入值; R-DATE-01之TOCTOU不變式同此), 故呼叫後立即改動之輸入可能被取用, 與案例表預期之[呼叫當時之值]不同(lmdb於呼叫內同步複製故可);
-                //本批要求之不變式為[檢查之值即寫入之值]: 無論取到改動前或改動後之值, 寫入者必經檢核, 資料庫內不得出現孤立代理字元, 失敗者以invalid data回報
-                nInvariant++
-                if (rej) {
-                    assert.strict.ok(/^invalid data: string contains lone surrogate at \[data\[1\]\.name\]$/.test(msgOf(rej)), `unexpected rejection: ${msgOf(rej)}`)
-                }
-                else if (Array.isArray(r)) {
-                    for (let x of r) {
-                        if (x.ok === 0) {
-                            assert.strict.ok(/^invalid data: string contains lone surrogate at \[data\[1\]\.name\]$/.test(String(x.err)), `unexpected item error: ${x.err}`)
-                        }
-                    }
-                }
-                for (let row of await wo.select()) {
-                    assert.strict.equal(chkOrmData(row), null, 'database should not contain lone surrogate')
-                }
-                for (let id of (e.unchanged || [])) {
-                    assert.strict.deepStrictEqual(await wo.selectByPk(id), before[id], `unchanged [${id.length}]`)
-                }
-                return
             }
 
             if (e.kind === 'free') {
@@ -221,10 +195,6 @@ describe('wellformed', function() {
             assert.strict.equal(nSkipGfs, nGfs)
             assert.strict.equal(nRan, all.length - nGfs)
             assert.strict.ok(nRan > 1000, `ran ${nRan}`)
-
-            //mutate-after-call 3案(insert、insertBulk、save)改以不變式斷言(見runCase), 計數固定
-            assert.strict.equal(nInvariant, all.filter((v) => v.afterCall).length)
-            assert.strict.equal(nInvariant, 3)
         })
     })
 

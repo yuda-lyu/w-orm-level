@@ -68,6 +68,31 @@ Date：本套件以 JSON 存值，Date 存入後為 ISO 字串(`toISOString()`)�
 
 語意為 MongoDB 式：`{ f: null }` 命中 `f` 為 `null` 或缺欄之數據，`$ne: x`(x 非 `null`)與 `$nin` 亦命中欄位為 `null` 或缺欄之數據，`$ne: null` 則排除之。欄名同於 `Object.prototype` 成員者(`constructor`、`toString`、`hasOwnProperty` 等)，數據無此自有欄位時視為缺欄。欄位值為陣列時，純量與 `$in` 條件仍以元素比對(`{ tags: 'x' }` 命中 `tags: ['x', 'y']`)。欲在 `w-orm-*` 各後端得到相同結果，請明確寫出：排除 null/缺欄用 `{ $and: [{ f: { $ne: null } }, { f: { $ne: x } }] }`，含 null/缺欄用 `{ $or: [{ f: null }, { f: { $ne: x } }] }`。
 
+### 儲存位置之設定 (Options that decide where the rows are stored)
+
+`opt.url`、`opt.db`、`opt.cl` 決定資料表之資料夾 `<url>/<db>/<cl>`。給了而無效者一律拒絕，不改用預設，資料不會寫進沒有指定之位置。建構時同步 throw，不建立任何資料夾，訊息不含所給之值：
+
+| 所給 | 結果 |
+|---|---|
+| `opt` 為 `undefined`、`null` | 全部用預設 |
+| `opt` 不是物件(字串、數字、函數、陣列、`Map`、`Date` 等) | throw `invalid opt: must be an object` |
+| `url`、`db`、`cl` 為 `undefined`、`null` | 用預設 `./_db`、`worm`、`test` |
+| `url`、`db`、`cl` 不是字串，或為空字串 | throw `invalid opt.<名>: must be a non-empty string` |
+| `url`、`db`、`cl` 含孤立代理字元 | throw `invalid opt.<名>: string contains lone surrogate` |
+| `url`、`db`、`cl` 之任一段(以 `/` 與 `\` 分段)以點結尾，如 `k.`、`a./b` | throw `invalid opt.<名>: must not end with a dot` |
+
+只有空白之字串，以及段落為 `.`、`..` 者照收。每個設定只讀一次。
+
+以點結尾之名稱於各平台皆拒絕：Windows 去除結尾之點，`k` 與 `k.` 為同一個資料夾，兩個資料表會寫在一起。只有大小寫不同之名稱(`k`、`K`)不在檢查之列：在 Windows 等不分大小寫之檔案系統，兩者為同一個資料夾。
+
+### 輸入之複製時點 (When the input is copied)
+
+`insert`、`insertBulk`、`save`、`del` 之資料與選項，以及 `select`、`delAll` 之條件，皆於呼叫當下(回傳 Promise 之前)讀取並複製，`w-orm-*` 系列一致。呼叫返回後即可改動或重複使用所給之物件(含 `Buffer`)，不必等寫入完成。
+
+- 尚未完成之每次呼叫各持有一份複本：同時送出 100 次、每次 1 MB 之 `Buffer`，約多用 100 MB 記憶體。大量寫入請逐次 `await`。字串之內容不複製。
+- `Error`、`URL` 與帶自訂 `Symbol.toStringTag` 之物件不複製，寫入時才讀取其內容；含此類值之列請於寫入完成後才改動。
+- 資料與選項不可讀者，仍於輪到該次操作時才 reject 並發 `error` 事件，次序在先前各次呼叫之後；`select`、`delAll` 之條件不合者，於呼叫當下即 reject 並發 `error` 事件。
+
 ### 主鍵之未帶與給了 (Primary key given or not)
 
 w-orm 系列共同規則：主鍵 `id` 只有三種**值**視為**未帶**：`undefined`、`null`、空字串(含鍵不存在)；另外 `id` 非「自有可列舉之資料屬性」(繼承或自有不可列舉)者亦視為未帶(見下方「主鍵只認自有可列舉之資料屬性」)。其餘一律視為**給了**。
@@ -88,12 +113,12 @@ w-orm 系列共同規則：主鍵 `id` 只有三種**值**視為**未帶**：`un
   - 先以既有路徑取值，值為未帶者短路；只有值為「給了」才以 `propertyIsEnumerable` 查描述子(不呼叫 getter，不多讀有效輸入)。繼承之存取器 `id` 仍照既有路徑讀 1 次(拋錯者為固定詞彙 `invalid data: must be a readable value`)，其回傳之值不被使用(含不可讀之值)。
   - `selectByPk` 收純量 `pk`，不適用；非主鍵欄之繼承欄位之處置不變。
 
-- **讀取即拋錯**(已撤銷之 `Proxy`、`Symbol.toStringTag` 或陷阱拋錯者、拋錯之存取器等)之輸入：走各入口既有之失敗通道(寫入入口與 `selectByPk` 為 `error` 事件恰一次後 reject、資料庫不變；建構為同步 throw)，訊息一律為本套件之固定詞彙 `invalid <名稱>: must be a readable value`——不含拋出者之原訊息與值，亦不轉出呼叫端物件(存取器、`Proxy` 陷阱、巢狀值)拋出之文字。可讀而型別不符者行為不變(輸入無效早退、查無數據、選項採忽略並用預設)。名稱依拒絕之處：
+- **讀取即拋錯**(已撤銷之 `Proxy`、`Symbol.toStringTag` 或陷阱拋錯者、拋錯之存取器等)之輸入：走各入口既有之失敗通道(寫入入口與 `selectByPk` 為 `error` 事件恰一次後 reject、資料庫不變；建構為同步 throw)，訊息一律為本套件之固定詞彙 `invalid <名稱>: must be a readable value`——不含拋出者之原訊息與值，亦不轉出呼叫端物件(存取器、`Proxy` 陷阱、巢狀值)拋出之文字。可讀而型別不符者行為不變(輸入無效早退、查無數據、選項採忽略並用預設)，惟 `opt` 與 `opt.url`、`opt.db`、`opt.cl` 給了而無效者拒絕，見〈儲存位置之設定〉。名稱依拒絕之處：
 
 | 情形 | 名稱 | 通道 |
 |---|---|---|
 | 選項容器本身不可讀(`opt`／`option` 為已撤銷之 `Proxy`、`get` 陷阱或 `Symbol.toStringTag` 拋錯者，讀其成員即拋錯) | `opt`(建構)、`option`(`insert`、`save`) | 建構同步 throw；`insert`／`save` 為 `error` 事件恰一次後 reject |
-| 容器可讀而其成員之讀取拋錯(拋錯之存取器，或僅對該鍵拋錯之 `get` 陷阱)，或成員之值本身不可讀 | `opt.url`／`opt.db`／`opt.cl`／`opt.useCache`／`opt.autoGenPk`、`option.returnList`、`option.autoInsert`(後者僅讀取拋錯) | 同上 |
+| 容器可讀而其成員之讀取拋錯(拋錯之存取器，或僅對該鍵拋錯之 `get` 陷阱)，或成員之值本身不可讀 | `opt.url`／`opt.db`／`opt.cl`／`opt.useCache`／`opt.autoGenPk`、`option.returnList`、`option.autoInsert` | 同上 |
 | 資料不可讀，含複製階段遇到之巢狀不可讀值(資料內之 `id`、列之成員、陣列其後之元素、各欄為已撤銷之 `Proxy` 或拋錯之存取器、原型為 `null` 之 `Date`、過深之巢狀)、單元素陣列之 `[0]` 存取器拋錯、複本原型上拋錯之存取器(含 `id`)、補主鍵時指派拋錯之 setter；複製處不分辨頂層與巢狀 | `data` | `insert`、`insertBulk`、`save`、`del` 皆為 `error` 事件恰一次後整批 reject、資料庫不變 |
 | `selectByPk` 之 `pk` 不可讀(可讀而非字串者回 `null`) | `pk` | `error` 事件恰一次後 reject |
 
@@ -113,7 +138,7 @@ w-orm 系列共同規則：主鍵 `id` 只有三種**值**視為**未帶**：`un
 | 無數據：`[]`、`{}`、`[null]`、`['']`、`[NaN]`、`[[]]`，及不是物件亦不是陣列者 | 不寫入亦不發事件：`insert`、`insertBulk` 回 `{ n: 0, nInserted: 0, ok: 1 }`(`insert` 之 `returnList` 為 `true` 者回 `[]`)，`save`、`del` 回 `[]`；惟 `insert`、`save` 之 `option` 不可讀者仍整批 reject |
 | `save` 同批內 `id` 相同者 | 依輸入次序套用，以最後一筆為準；較後者未給之欄保留較前者所寫之值 |
 
-`change` 事件之 `data` 為輸入之複本，值為 `undefined` 之鍵仍在其內。
+`change` 事件之 `data` 為輸入之複本，值為 `undefined` 之鍵仍在其內；`res` 為回傳值之複本，監聽者改寫之不影響回傳值。
 
 ### `save` 之更新與比對 (How `save` updates and compares)
 
@@ -127,7 +152,7 @@ w-orm 系列共同規則：主鍵 `id` 只有三種**值**視為**未帶**：`un
 
 - 只存入列之自有可列舉欄位，原型上之欄位(如類別原型之 getter)不存入。
 - 存入後之內容與庫內相同者不寫入而回 `nModified: 0`，含 `Date`、`NaN`、`Map`、`Buffer` 等經 JSON 存入後會改變之值者亦同。
-- `option.autoInsert` 僅嚴格之 `false` 才不插入；未給或給了而不是布林者(`null`、`0`、`''` 等)取預設 `true`。
+- `option.autoInsert` 僅嚴格之 `false` 才不插入；未給或給了而不是布林者(`null`、`0`、`''` 等)取預設 `true`；值不可讀者整批 reject。
 
 ### 讀回之型別與所給者不同之值 (Values that read back as another type)
 
@@ -218,6 +243,13 @@ let wo2 = WOrm({ url: './_db', db: 'worm', cl: 'users', funLog: (label, safe, de
 
 原本被接受或被靜默放行之條件，現改為 reject，不設過渡期。
 
+- 變更(儲存位置之設定與事件，晚於 1.0.114，`w-orm-*` 系列一致，不提供相容選項；現行規則見上文〈儲存位置之設定〉)：
+  1. `opt.url`、`opt.db`、`opt.cl` 給了而不是有內容之字串者(數字、`URL` 物件、空字串，例如設成空字串之環境變數)：原本忽略而用預設，資料寫進 `./_db` 之下而沒有任何提示；現建構時 throw `invalid opt.<名>: must be a non-empty string`。改法為給字串，或不給而用預設。先前以無效之值寫入者，資料在預設位置。
+  2. `opt` 給了而不是物件者，如 `WOrmLevel('./_db')`：原本全部用預設；現建構時 throw `invalid opt: must be an object`。類別實例與無原型物件照收。
+  3. `save` 之 `option.autoInsert` 之值不可讀者(已撤銷之 `Proxy` 等)：原本視同未給；現整批 reject(`invalid option.autoInsert: must be a readable value`)，`error` 事件恰一次。
+  4. `change` 事件之第三個引數 `res` 改為複本：原本與回傳值為同一物件，監聽者改寫會改到呼叫端取得之回傳值；現不影響。以監聽者改寫回傳值者須改在呼叫端處理。
+  5. 呼叫 `insert`、`insertBulk`、`save`、`del` 後、完成前改動所給之列或選項者(例如重複使用同一個物件或 `Buffer`)：原本於輪到該次操作時才讀取，呼叫之下一行所做之改動會存入，使用 `dist` 時 `Buffer` 於其後之改動亦會存入；現一律以呼叫當下之內容為準，見上文〈輸入之複製時點〉。先呼叫再補欄位之程式，須改為補完才呼叫。
+  6. `opt.url`、`opt.db`、`opt.cl` 之任一段以點結尾者(`k.`、`a./b`)：原本照收，於 Windows 與去除該點之名稱共用同一個資料夾；現建構時 throw `invalid opt.<名>: must not end with a dot`。改法為改用不以點結尾之名稱。Windows 上原以 `k.` 寫入之資料在資料夾 `k`，以 `k` 開啟即可讀到；其他平台須先將資料夾改名。
 - 變更(`save` 更新既有之列，晚於 1.0.113，不提供相容選項；現行規則見上文〈`save` 之更新與比對〉)：
   1. **有給之欄以新值整個取代，不再往內合併**，`w-orm-*` 系列一致。受影響之寫法：以 `save` 只給物件欄之部分鍵，如 `save({ id, conf: { size: 14 } })`。原本 `conf` 之其餘鍵保留；現 `conf` 只剩 `size`，且不報錯。改法為先讀出再整欄寫回：`let u = (await w.select({ id }))[0]; await w.save({ id, conf: { ...u.conf, size: 14 } })`。
   2. 陣列欄同：庫內為 `['a', 'b', 'c']` 而 `save({ id, tags: ['a'] })` 或 `tags: []` 者，原本依索引合併，不寫入而回 `nModified: 0`；現整個取代而回 `nModified: 1`。
@@ -260,7 +292,7 @@ npm i w-orm-level
 
 ## 用法
 
-以下於本機建立 `./_db` 資料夾,免任何前置服務。實例之方法為 `select(find)`、`selectByPk(pk)`、`insert(data, option)`、`insertBulk(data)`、`save(data, option)`、`del(data)`、`delAll(find)`、`close()`,並發出 `change`、`error` 事件。
+以下於本機建立 `./_db` 資料夾,免任何前置服務。`url`、`db`、`cl` 未給時用預設 `./_db`、`worm`、`test`;給了而不是有內容之字串者,建構時拋錯。實例之方法為 `select(find)`、`selectByPk(pk)`、`insert(data, option)`、`insertBulk(data)`、`save(data, option)`、`del(data)`、`delAll(find)`、`close()`,並發出 `change`、`error` 事件。
 
 ```js
 import WOrm from 'w-orm-level'

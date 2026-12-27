@@ -12,10 +12,10 @@ import { arr1Getter, proxyOwnKeysThrows, proxyTagThrows, proxyRevoked, proxyGopd
 
 //呼叫端給的值之可讀性(帳本R-PROBE-01; 2026-11-20起改用wsemi之chkReadable, 刪除本地之src/probeReadable.mjs): wsemi 1.9.69起判斷函數(isestr、isbol、iseobj、isearr等)對讀取即拋錯之值
 //(已撤銷之Proxy、Symbol.toStringTag或陷阱拋錯者、元素存取器拋錯之陣列等)回false而不拋錯. 規則(各案註解之[規則N]):
-//  1. 站點之判斷函數回false時以chkReadable分辨[不可讀]與[可讀而型別不符], 不可讀者走該站點之原失敗通道: 寫入入口(寫入方法之data、option.returnList與經原型存取器讀出之id)與selectByPk(pk)為error事件恰一次且先於reject、
+//  1. 站點之判斷函數回false時以chkReadable分辨[不可讀]與[可讀而型別不符], 不可讀者走該站點之原失敗通道: 寫入入口(寫入方法之data、option.returnList、option.autoInsert與經原型存取器讀出之id)與selectByPk(pk)為error事件恰一次且先於reject、
 //     不發change、資料庫不變、其後之佇列照常; 建構層(opt.url、db、cl、useCache、autoGenPk)為同步throw、不建立資料夾
 //  2. 訊息為固定詞彙invalid <名稱>: must be a readable value(V19), 不含原例外文字(V20): 名稱為opt、opt.url、opt.db、opt.cl、opt.useCache、opt.autoGenPk、option、option.returnList、option.autoInsert、pk、data(經原型存取器讀出之id同名稱data; 2026-11-20 oro557b2起, 原data[k].id改為data)
-//  3. 可讀而型別不符者行為不變: data走輸入無效早退(n:0或[]), pk回null, returnList、useCache、autoGenPk、db、cl採忽略(預設);透明之Proxy為可讀; 僅Symbol鍵而描述子可讀之Proxy為可讀(輸入無效)
+//  3. 可讀而型別不符者行為不變: data走輸入無效早退(n:0或[]), pk回null, returnList、autoInsert、useCache、autoGenPk採忽略(預設; opt本身與opt.url、db、cl則拒絕, 見unit-storeopt);透明之Proxy為可讀; 僅Symbol鍵而描述子可讀之Proxy為可讀(輸入無效)
 //     (wsemi 1.9.79起chkReadable之opt.ownKeys一併讀Symbol鍵之描述子: 僅Symbol鍵而getOwnPropertyDescriptor陷阱拋錯之Proxy改為不可讀, 歸規則1, 見data站點之敵意值表; 1.9.78以前只讀字串鍵之描述子而為可讀)
 //  4. chkReadable不呼叫存取器: 單元素陣列之[0]存取器(isearr唯一依賴元素值之情形)由呼叫端於try內自讀; 判斷函數回true(有效輸入)時不探測, 不增加其讀取次數
 //  5. 內部值(cloneDeep之複本之自有欄位、資料庫讀出值、錯誤物件之message)不探測; 惟複本保留原型, 經原型存取器讀出之id仍屬呼叫端給的值(procPk站點)
@@ -88,30 +88,37 @@ describe('probe-readable', function() {
             assert.strict.ok(/import chkReadable from 'wsemi\/src\/chkReadable\.mjs'/.test(code))
             assert.strict.ok(!/probeReadable|probeTag/.test(code.replace(/\/\/.*$/gm, '')), 'no local probe function is called')
         })
-        it('chkReadable call sites are exactly the 8 inventoried ones (chkOptReadable for the 5 opt values, getOptVal opt container, getOpt option container, procClosed event data, chkDataReadable for the 4 data sites, procPk id, selectByPk pk, option.returnList) [rule 1]', function() {
+        it('chkReadable call sites are exactly the 8 inventoried ones (chkOptReadable for useCache and autoGenPk, getOptVal opt container, getOpt option container, getOptBol option.returnList and option.autoInsert, procClosed event data, chkDataReadable for the 4 data sites, procPk id, selectByPk pk); url, db, cl and opt itself are in chkStoreOpt.mjs [rule 1]', function() {
             let code = fs.readFileSync(`${dirSrc}/WOrmLevel.mjs`, 'utf8').split('\n').filter((ln) => !/^\s*\/\//.test(ln))
             let sites = code.filter((ln) => /\bchkReadable\(/.test(ln)).map((ln) => ln.trim())
             assert.deepStrictEqual(sites, [
                 'if (chkReadable(v) !== \'\') {',
                 'if (chkReadable(opt) !== \'\') {',
                 'if (chkReadable(option) !== \'\') {',
+                'if (chkReadable(v) !== \'\') {',
                 'emitError(mode, chkReadable(data) === \'\' ? data : null, msg)',
                 'if (chkReadable(data, { ownKeys: isobj(data), elements: \'first\' }) !== \'\') {',
                 'else if (chkReadable(id) !== \'\') {',
                 'if (chkReadable(pk) !== \'\') {',
-                'if (chkReadable(returnList) !== \'\') {',
+            ])
+            assert.deepStrictEqual(code.filter((ln) => /\bgetOptBol\(/.test(ln)).map((ln) => ln.trim()), [
+                'let returnList = getOptBol(option, \'returnList\', false)',
+                'let autoInsert = getOptBol(option, \'autoInsert\', true)',
             ])
         })
-        it('chkOptReadable is called at exactly the 5 opt sites and chkDataReadable at exactly the 4 data sites [rule 1]', function() {
+        it('chkOptReadable is called at exactly the 2 opt sites, getLoc at the 3 location sites after chkOpt, and chkDataReadable only inside copyIn, which the 4 write entries share [rule 1]', function() {
             let code = fs.readFileSync(`${dirSrc}/WOrmLevel.mjs`, 'utf8').split('\n').filter((ln) => !/^\s*\/\//.test(ln)).map((ln) => ln.trim())
             assert.deepStrictEqual(code.filter((ln) => /^chkOptReadable\(/.test(ln)), [
-                'chkOptReadable(\'url\', url)',
-                'chkOptReadable(\'db\', db)',
-                'chkOptReadable(\'cl\', cl)',
                 'chkOptReadable(\'useCache\', useCache)',
                 'chkOptReadable(\'autoGenPk\', autoGenPk)',
             ])
-            assert.deepStrictEqual(code.filter((ln) => /^chkDataReadable\(/.test(ln)), ['chkDataReadable(data)', 'chkDataReadable(data)', 'chkDataReadable(data)', 'chkDataReadable(data)'])
+            assert.deepStrictEqual(code.filter((ln) => /^chkOpt\(|\bgetLoc\(/.test(ln)), [
+                'chkOpt(opt)',
+                'let url = getLoc(\'url\', getOptVal(\'url\'), \'./_db\')',
+                'let db = getLoc(\'db\', getOptVal(\'db\'), \'worm\')',
+                'let cl = getLoc(\'cl\', getOptVal(\'cl\'), \'test\')',
+            ])
+            assert.deepStrictEqual(code.filter((ln) => /^chkDataReadable\(/.test(ln)), ['chkDataReadable(data)'])
         })
     })
 
@@ -245,16 +252,7 @@ describe('probe-readable', function() {
             }
         }
 
-        //可讀而型別不符者採忽略(本套件慣例) [rule 3]; url之預設位址為相對cwd之./_db, 與其他測試檔共用, 不在此測
-        it('readable wrong-typed db and cl: ignored (defaults worm/test), constructs and works [rule 3]', async function() {
-            let opt = base('wrong-dbcl')
-            let wo = WOrm({ ...opt, db: 123, cl: 456 })
-            await wo.insert({ id: 'x1', a: 1 })
-            await wo.close()
-            let wo2 = WOrm({ url: opt.url }) //預設db為worm、cl為test: 與上者同一資料表
-            opened.push(wo2)
-            assert.deepStrictEqual(await wo2.select(), [{ id: 'x1', a: 1 }])
-        })
+        //可讀而型別不符之useCache、autoGenPk採忽略 [rule 3]; opt本身與url、db、cl見unit-storeopt
         it('readable wrong-typed autoGenPk: ignored (default true), a record without id gets one [rule 3]', async function() {
             let wo = mk('wrong-pk', { autoGenPk: 'no' })
             let r = await wo.insert({ a: 1 })

@@ -19,3 +19,7 @@
 | 2026-12-26 | 自有套件 | w-orm-lowdb、w-orm-level(`save` 之 `option.autoInsert`) | 其值本身不可讀(如已撤銷之 `Proxy`)者取預設 `true` 而不拒絕,w-orm-mongodb 為拒絕;是否收嚴待裁示 | 帳本 `rulebook_row.md`〈已知限制〉1 |
 | 2026-12-26 | 自有套件 | wsemi 或 w-orm 共用層(共用函數候選) | 承本日〈共用函數候選〉列: 另增 `src/mergeRow.mjs`(三套件相同)、`src/isSameJson.mjs`(w-orm-lowdb、w-orm-level 相同);抽出時一併評估 | 帳本 `rulebook_row.md`〈列處理函數〉 |
 | 2026-12-26 | 自有套件 | w-orm-level(`save`) | 承本日〈另增 `src/mergeRow.mjs`〉列: 該檔已刪(改為整欄取代,以一行表達),抽出共用函數時不含;更新既有列亦不再併入原型上之可列舉欄位 | 帳本 `rulebook_row.md` R-MERGETYPE-01 |
+| 2026-12-27 | 自有套件 | w-orm-level(`save` 之 `option.autoInsert`) | 承 2026-12-26〈其值本身不可讀者取預設 `true` 而不拒絕〉列: 已裁示並改為整批拒絕 | 帳本 `rulebook_row.md` R-AUTOINS-01 |
+| 2026-12-27 | 自有套件 | w-orm-level | 輸入於序列化佇列輪到時才複製,呼叫後立即改動所給之列者存入改動後之值而沒有提示;w-orm-lmdb 於呼叫當下複製(統一規格亦寫呼叫當下).已裁示並處置(oa1681b): 改為呼叫當下同步複製 | 帳本 R-ORMSTR-01 規則 5;統一規格 T12〈處置〉 |
+| 2026-12-27 | 自有套件 | w-orm-level | Windows 上名稱結尾為點者(`k` 與 `k.`)落到同一資料夾(w-orm-lmdb 同).已裁示並處置(oa1681b): 任一段以點結尾者建構時拒絕 | 帳本 R-STOREOPT-01 規則 7 |
+| 2026-12-27 | 自有套件 | wsemi 或 w-orm 共用層(`cloneRows`) | lodash 之 `cloneDeep` 對 `Error`、`URL`、帶自訂 `Symbol.toStringTag` 之物件沿用原參照,呼叫後改動其內容者仍寫入 w-orm-level、w-orm-lowdb.抽至共用層時一併評估是否於複製時轉為其 JSON 內容 | 帳本 R-ORMSTR-01〈已知限制〉④ |
