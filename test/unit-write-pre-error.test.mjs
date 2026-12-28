@@ -3,7 +3,7 @@ import w from 'wsemi'
 import { Level } from 'level'
 import WOrm from '../src/WOrmLevel.mjs'
 import { mkObserver } from './lib/mkObserver.mjs'
-import { arr1Getter, proxyOwnKeysThrows, proxyTagThrows, proxyRevoked, proxyGopdThrows, proxyProtoThrows, protoChainOwnKeysThrows, arrLenThrows, arrRevoked } from './lib/hostile.mjs'
+import { arr1Getter, proxyOwnKeysThrows, proxyTagThrows, proxyRevoked, proxyGopdThrows, proxyProtoThrows, arrLenThrows, arrRevoked } from './lib/hostile.mjs'
 
 
 //寫入入口之前置處理與錯誤路徑(帳本R-WRITE-ERR-01, 排程第80項; 來源為第77項外審Argon F-03(a))
@@ -46,7 +46,7 @@ describe('write-pre-error', function() {
         }
     }
 
-    //敵意值(arr1Getter、proxyOwnKeysThrows、proxyTagThrows、proxyRevoked、proxyGopdThrows、proxyProtoThrows、protoChainOwnKeysThrows、arrLenThrows、arrRevoked)取自test/lib/hostile.mjs(帳本R-PROBE-01):
+    //敵意值(arr1Getter、proxyOwnKeysThrows、proxyTagThrows、proxyRevoked、proxyGopdThrows、proxyProtoThrows、arrLenThrows、arrRevoked)取自test/lib/hostile.mjs(帳本R-PROBE-01):
     //wsemi 1.9.69起判斷函數對讀取即拋錯之值回false而不拋錯, 這些「不可讀」之data仍須走同一錯誤路徑, 不可被當成輸入無效而早退
 
     //optGetterThrows, option之key欄位讀取時拋錯
@@ -77,7 +77,6 @@ describe('write-pre-error', function() {
         { key: 'Proxy whose getPrototypeOf throws (iseobj)', mk: proxyProtoThrows },
         { key: 'array Proxy whose length read throws (isearr)', mk: arrLenThrows },
         { key: 'revoked array Proxy (isarr)', mk: arrRevoked },
-        { key: 'object whose prototype is a Proxy whose ownKeys throws (iseobj for...in)', mk: protoChainOwnKeysThrows },
     ]
 
     //RD, 各壞輸入應通過之訊息(w-orm系列對齊口徑A2、A3; 帳本R-PROBE-01、R-WRITE-ERR-01規則2): 呼叫端給的值讀取即拋錯(複製階段拋錯之巢狀不可讀值、原型為null之Date、過深之巢狀、存取器拋錯,
@@ -98,7 +97,6 @@ describe('write-pre-error', function() {
         'Proxy whose getPrototypeOf throws (iseobj)': RD,
         'array Proxy whose length read throws (isearr)': RD,
         'revoked array Proxy (isarr)': RD,
-        'object whose prototype is a Proxy whose ownKeys throws (iseobj for...in)': RD,
     }
 
     //leaks, 原例外文字(引擎/lodash/呼叫端之拋出文字): 固定詞彙訊息不得含之(V20, 帳本規則2)

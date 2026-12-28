@@ -23,3 +23,12 @@
 | 2026-12-27 | 自有套件 | w-orm-level | 輸入於序列化佇列輪到時才複製,呼叫後立即改動所給之列者存入改動後之值而沒有提示;w-orm-lmdb 於呼叫當下複製(統一規格亦寫呼叫當下).已裁示並處置(oa1681b): 改為呼叫當下同步複製 | 帳本 R-ORMSTR-01 規則 5;統一規格 T12〈處置〉 |
 | 2026-12-27 | 自有套件 | w-orm-level | Windows 上名稱結尾為點者(`k` 與 `k.`)落到同一資料夾(w-orm-lmdb 同).已裁示並處置(oa1681b): 任一段以點結尾者建構時拒絕 | 帳本 R-STOREOPT-01 規則 7 |
 | 2026-12-27 | 自有套件 | wsemi 或 w-orm 共用層(`cloneRows`) | lodash 之 `cloneDeep` 對 `Error`、`URL`、帶自訂 `Symbol.toStringTag` 之物件沿用原參照,呼叫後改動其內容者仍寫入 w-orm-level、w-orm-lowdb.抽至共用層時一併評估是否於複製時轉為其 JSON 內容 | 帳本 R-ORMSTR-01〈已知限制〉④ |
+| 2026-12-28 | 自有套件 | wsemi(`chkOrmData`) | 以 `for…in` 走訪,會讀取原型上之可列舉存取器而執行呼叫端之程式;請加「只走自有可列舉鍵」之選項(預設不變).本套件族現於複製時先遮蔽存取器,有此選項後遮蔽之範圍可縮小為主鍵與序列化所讀之鍵 | 帳本 `rulebook_evt.md` R-OWNDATA-01 |
+| 2026-12-28 | 自有套件 | wsemi(`cloneData`) | ① 緩衝區已分離者複製為長度 0 而不拋錯,使用端須先自行試讀;② 另掛於型別陣列、`DataView` 上之自有屬性不複製;③ 他領域之值保留他領域之原型.三者請於 JSDoc 寫明,①宜有拋錯之選項 | `src/cloneRows.mjs`、帳本 `rulebook_evt.md` R-OWNDATA-01 |
+| 2026-12-28 | 自有套件 | wsemi 或 w-orm 共用層(共用函數候選) | 承 2026-12-26〈共用函數候選〉列: `src/copyRows.mjs`(遮蔽存取器、換他領域之原型)、`src/hasRows.mjs`(`isRow`)於 w-orm-lowdb、w-orm-level、w-orm-lmdb 逐字相同,抽出時一併評估 | 帳本 `rulebook_evt.md`〈共用之檔〉 |
+| 2026-12-28 | 自有套件 | w-orm-level(`insert`、`insertBulk`) | 類別實例之 `toJSON` 回傳另一個 `id` 者,存入之列其鍵與列內 `id` 不同,以主鍵限定之條件查不到;w-orm-lmdb 於寫入時拒絕(其 R-ROWKEY-01).是否比照待裁示 | w-orm-level 帳本 `rulebook_evt.md` R-PKFIND-01〈刻意之差異〉 |
+| 2026-12-28 | 自有套件 | w-orm-level(`BigInt`) | 含 `BigInt` 之 `save` 於不需寫入時照常回傳,需寫入時才整批拒絕,與 w-orm-lowdb 之 R-BIGINT-01 不同;是否比照待裁示 | w-orm-lowdb 帳本 `rulebook_evt.md` R-BIGINT-01 |
+| 2026-12-29 | 自有套件 | w-orm-level、w-orm-lowdb(`toJSON` 之輸出) | 承 2026-12-28〈w-orm-level(`insert`、`insertBulk`)〉: 已處置(ka1773b),比照 w-orm-lmdb 於寫入時拒絕;w-orm-lowdb 實測亦有同樣落差,同改 | 帳本 `rulebook_evt.md` R-ROWKEY-01 |
+| 2026-12-29 | 自有套件 | w-orm-level(`BigInt`) | 承 2026-12-28〈w-orm-level(`BigInt`)〉: 已處置(ka1773b),與 w-orm-lowdb 共用 `src/chkBigInt.mjs`,於入口整批拒絕 | 帳本 `rulebook_evt.md` R-BIGINT-01 |
+| 2026-12-29 | 自有套件 | wsemi(`_ormPathCut`) | 錯誤訊息之路徑截短(逾 120 碼元取 `...` 加末 100 碼元,不切開代理對)只在 wsemi 內部,未匯出;w-orm-lowdb、w-orm-level 之 `pathStr` 為同規則之另一份.請匯出,供各套件改用 | 兩套件之 `pathStr` 與該函數以各 20,000 個隨機字串逐值相同 |
+| 2026-12-29 | 自有套件 | wsemi 或 w-orm 共用層(共用函數候選) | 承 2026-12-28〈共用函數候選〉: `src/chkBigInt.mjs`、`src/toJsonRow.mjs` 於 w-orm-lowdb、w-orm-level 逐字相同,抽出時一併評估 | 帳本 `rulebook_evt.md`〈共用之檔〉 |

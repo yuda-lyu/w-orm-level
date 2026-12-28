@@ -21,8 +21,8 @@ R-MERGETYPE-01、R-SAMEJSON-01、R-AUTOINS-01 只涉及 `save`,已套.`select`�
 
 | 函數 | 行為 |
 |---|---|
-| `cloneRows(data)` | 陣列逐元素各自深拷貝,其餘整個深拷貝;`cloneDeep` 沿用原參照之 `BigInt64Array`、`BigUint64Array`、`Float16Array`、`SharedArrayBuffer` 另行複製;讀取拋錯者不攔截 |
-| `hasRows(data)` | 有效物件、有效陣列、或唯一元素為物件之陣列為 `true`;讀取拋錯者為 `false` |
+| `cloneRows(data, origins)` | 陣列逐元素各自深拷貝,其餘整個深拷貝;位元組值以 wsemi `cloneData` 複製,緩衝區已分離者拋錯;給予 `origins` 者記入所走訪之原物件;讀取拋錯者不攔截.寫入入口經 `copyRows` 呼叫(R-OWNDATA-01) |
+| `hasRows(data)`、`isRow(v)` | 是否有列、是否為一列(R-ROWSHAPE-01);`hasRows` 讀取拋錯者為 `false` |
 | `dropUndefined(value)` | 物件去除值為 `undefined` 之鍵、陣列之 `undefined` 與空位改 `null`、`Map` 去除該項、`Set` 之元素改 `null`,不論深度;不改寫輸入,無異動者回原參照 |
 | `isSameJson(a, b)` | 兩列以 JSON 存入後之內容是否相同,不計鍵序;無法序列化者拋錯 |
 
@@ -35,7 +35,7 @@ R-MERGETYPE-01、R-SAMEJSON-01、R-AUTOINS-01 只涉及 `save`,已套.`select`�
 3. 作法為逐元素各自深拷貝(`cloneRows`):`cloneDeep` 對整個陣列只呼叫一次時,重複出現之物件於複本內仍為同一物件,`procPk` 寫入其一即改到其他.
 4. 各元素置於陣列內複製(`cloneDeepWith([v], …)[0]`),不以 `v` 為頂層:後者對頂層之函數與 `Error` 回傳空物件,會被當成沒有主鍵之列而寫入.
 
-**盤點指令**:`cloneRows\(` 1(`copyData` 內);`copyData\(data\)` 1(`copyIn` 內,四個寫入入口共用);`cloneDeep\(` 2,皆為讀取側(快取之複本).新增會寫入呼叫端之列之入口,須經 `cloneRows`.
+**盤點指令**:`copyRows\(` 1(`copyData` 內,其內呼叫 `cloneRows`);`copyData\(data\)` 1(`copyIn` 內,四個寫入入口共用);`cloneDeep\(` 2,皆為讀取側(快取之複本).新增會寫入呼叫端之列之入口,須經 `copyRows`.
 
 ## R-UNDEF-01 寫入之值為 `undefined` 之欄視為未給
 
@@ -139,7 +139,7 @@ R-MERGETYPE-01、R-SAMEJSON-01、R-AUTOINS-01 只涉及 `save`,已套.`select`�
 
 **規則句**:`emitChange` 交給監聽者之 `res` 為 `cloneDeep(res)`,監聽者改寫之不影響該次操作之回傳值與其後之事件;沒有監聽者時不複製.w-orm 系列一致.
 
-**盤點指令**:`ee\.emit\('change'` 1,其第三引數為 `cloneDeep(res)`.
+**盤點指令**:`evEmit\(ee, 'change'` 1,其引數陣列之第三項為 `cloneDeep(res)`(R-EVSEND-01).
 
 ## 對應測試
 

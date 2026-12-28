@@ -53,16 +53,19 @@ describe('storeopt', function() {
             assert.deepEqual(bad[`opt.${key} has a lone surrogate`], [`invalid opt.${key}: string contains lone surrogate`, []])
         })
 
-        it(`opt.${key} has a NUL: not refused here, left to the file system`, async function() {
-            let msg = ''
-            try {
-                let wo = WOrm({ url: path.join(mkDir(), 'u'), db: 'd', cl: 'c', [key]: path.join(mkDir(), 'a\u0000b') })
-                await wo.close?.()
+        it(`opt.${key} has a NUL: accepted when constructing, then the storage can not be opened and every operation rejects; close() resolves`, async function() {
+            let d = mkDir()
+            let loc = { url: 'u', db: 'd', cl: 'c', [key]: 'a\u0000b' }
+            let wo = WOrm({ ...loc, url: path.join(d, loc.url) })
+            let evs = []
+            wo.on('error', (...args) => evs.push(args))
+            for (let [fn, op] of Object.entries({ insert: () => wo.insert({ id: 'a' }), select: () => wo.select() })) {
+                evs.length = 0
+                await assert.rejects(op(), { code: 'LEVEL_DATABASE_NOT_OPEN' }, fn)
+                assert.deepEqual(evs.map((v) => v[0]), [fn])
             }
-            catch (err) {
-                msg = err.message
-            }
-            assert.ok(!msg.startsWith('invalid opt'), msg)
+            assert.equal(await wo.close(), undefined)
+            assert.deepEqual(names(d), [])
         })
 
         it(`opt.${key} of whitespace only is used as given`, async function() {

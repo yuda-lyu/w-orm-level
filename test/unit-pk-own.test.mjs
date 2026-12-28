@@ -507,6 +507,22 @@ describe('pk own enumerable only', function() {
             assert.strictEqual(t.evs.length, 0)
         })
 
+        //O2: 補上之主鍵為一般之資料屬性(可列舉、可改寫、可刪除), 監聽者所得之資料可照常改寫
+        for (let api of ['insert', 'insertBulk', 'save']) {
+            it(`${api}: generated id is an ordinary writable property in the change event data`, async function() {
+                let t = mk()
+                let k = uniq()
+                await t.wo[api]([Object.assign(Object.create({ id: `inh-${k}` }), { name: `n-${k}` }), { name: `m-${k}` }])
+                let ev = t.evs[t.evs.length - 1] //save另就各筆插入先發出insert
+                assert.deepStrictEqual([ev.type, ev.mode, ev.data.length], ['change', api, 2])
+                for (let v of ev.data) {
+                    let { value, ...flags } = Object.getOwnPropertyDescriptor(v, 'id')
+                    assert.match(value, reUuid)
+                    assert.deepStrictEqual(flags, { writable: true, enumerable: true, configurable: true })
+                }
+            })
+        }
+
         //O5: selectByPk收純量pk; 傳入物件(帶繼承id)回null且不發事件; 純量pk照常
         it('selectByPk: object carrying an inherited id returns null without events; plain pk still works', async function() {
             let t = mk()
@@ -542,7 +558,7 @@ describe('pk own enumerable only', function() {
                     assert.strictEqual(cnt, 1)
                 })
 
-                it(`${api}: inherited accessor id getter is read ${api === 'del' ? 'twice (existing: batch key collection + per item)' : 'exactly once'} (autoGenPk: ${autoGenPk})`, async function() {
+                it(`${api}: inherited accessor id getter is not read (autoGenPk: ${autoGenPk})`, async function() {
                     let t = mk({ autoGenPk })
                     let k = uniq()
                     let cnt = 0
@@ -562,9 +578,9 @@ describe('pk own enumerable only', function() {
                         rej = err
                     }
 
-                    //通道: autoGenPk為false時insert類入口依「未帶」reject(讀取次數仍須相同), 其餘resolve
+                    //通道: autoGenPk為false時insert類入口依「未帶」reject, 其餘resolve; 繼承之存取器皆不讀取(R-OWNDATA-01)
                     assert.strictEqual(rej === null ? 'resolved' : msgOf(rej), (autoGenPk || api === 'del') ? 'resolved' : `can not ${api} by data[0] without valid id when autoGenPk is false`)
-                    assert.strictEqual(cnt, api === 'del' ? 2 : 1)
+                    assert.strictEqual(cnt, 0)
                 })
             }
         }
@@ -601,129 +617,45 @@ describe('pk own enumerable only', function() {
         }
     })
 
-    //O11: cloneDeep不複製陣列內之函數(原樣交出同一參考), Proxy包裝之函數列其getOwnPropertyDescriptor陷阱會執行呼叫端之程式(查描述子時),
-    //拋錯者轉固定詞彙invalid data: must be a readable value(口徑A2), 不轉出拋出者之文字, error事件之data為null, 資料庫不變; insert、insertBulk、save為整批reject, del整批取鍵時即拋(整批reject)
-    describe('a function row whose descriptor trap throws is rejected with the fixed message (O11)', function() {
-        let mkFnRow = () => new Proxy(function() {}, {
-            get(t, key) {
-                return key === 'id' ? 'x' : undefined
-            },
-            getOwnPropertyDescriptor() {
-                throw new Error('gopd-boom-SECRET')
-            },
-        })
-        for (let autoGenPk of [true, false]) {
-            for (let api of ['insert', 'insertBulk', 'save', 'del']) {
-                it(`${api}: rejects the whole batch with invalid data, the thrower's text is not echoed, error event data is null, database unchanged (autoGenPk: ${autoGenPk})`, async function() {
-                    let t = mk({ autoGenPk })
-                    let k = uniq()
-                    let before = await seed(t, `inh-${k}`, false)
-                    let rej = null
-                    try {
-                        await t.wo[api]([mkFnRow()])
-                    }
-                    catch (err) {
-                        rej = err
-                    }
-                    assert.strictEqual(rej === null ? 'resolved' : msgOf(rej), 'invalid data: must be a readable value')
-                    assert.ok(!/SECRET|boom/.test(msgOf(rej)))
-                    let evErr = t.evs.filter((v) => v.type === 'error')
-                    assert.strictEqual(evErr.length, 1)
-                    assert.strictEqual(evErr[0].mode, api)
-                    assert.strictEqual(evErr[0].err, 'invalid data: must be a readable value')
-                    assert.ok(evErr[0].data === null, 'error event data is null')
-                    assert.strictEqual(nType(t.evs, 'change'), 0)
-                    assert.deepStrictEqual(await rows(t), before)
-                })
+    //不是物件之元素不為一列(R-ROWSHAPE-01): insert、insertBulk、save整批拒絕, 不隨autoGenPk改變, 亦不看其另掛之id與描述子; del為該筆ok為0
+    describe('an element that is not an object is not a row, whatever it carries', function() {
+        let els = {
+            'function whose descriptor trap throws': () => new Proxy(function() {}, {
+                get(t, key) {
+                    return key === 'id' ? 'x' : undefined
+                },
+                getOwnPropertyDescriptor() {
+                    throw new Error('gopd-boom-SECRET')
+                },
+            }),
+            'function with an own non-enumerable id': () => Object.defineProperty(function() {}, 'id', { value: 'x', enumerable: false, configurable: true }),
+            'function with an own enumerable id': () => Object.assign(function() {}, { id: 'x' }),
+            'string': () => 'abc',
+            'number': () => 5,
+        }
+        for (let [name, mkEl] of Object.entries(els)) {
+            for (let autoGenPk of [true, false]) {
+                for (let api of ['insert', 'insertBulk', 'save']) {
+                    it(`${api}: ${name}: rejects the whole batch with the fixed message, one error event, database unchanged (autoGenPk: ${autoGenPk})`, async function() {
+                        let t = mk({ autoGenPk })
+                        let before = await seed(t, 'x', true)
+                        for (let [data, n] of [[[mkEl()], 0], [[{ id: 'y' }, mkEl()], 1]]) {
+                            t.evs.length = 0
+                            let msg = `invalid data[${n}]: must be an object`
+                            await assert.rejects(t.wo[api](data), (err) => err instanceof Error && err.message === msg)
+                            assert.deepStrictEqual(t.evs.map((v) => [v.type, v.mode, v.err]), [['error', api, msg]])
+                            assert.deepStrictEqual(await rows(t), before)
+                        }
+                    })
+                }
             }
-        }
-    })
 
-    //O2、O10(短路): 值為未帶者不查描述子(取值先於查描述子)——以Proxy函數列(cloneDeep不複製, 其getOwnPropertyDescriptor陷阱拋錯)為載體:
-    //autoGenPk為false且id未帶者, procPk於取值後即以「未帶」拒絕(訊息without valid id), 不得先查描述子而轉成invalid data;
-    //del之id為無效值(數字)者, 整批取鍵與逐筆皆免查描述子, 該筆為not a string, 不得轉成invalid data
-    describe('a not-given or invalid value short-circuits before the descriptor is queried (O2)', function() {
-        let mkFnRow = (idv) => new Proxy(function() {}, {
-            get(t, key) {
-                return key === 'id' ? idv : undefined
-            },
-            getOwnPropertyDescriptor() {
-                throw new Error('gopd-boom-SECRET')
-            },
-        })
-        for (let api of ['insert', 'insertBulk', 'save']) {
-            it(`${api}: autoGenPk false, id read as undefined: rejected as not given without querying the descriptor`, async function() {
-                let t = mk({ autoGenPk: false })
-                let rej = null
-                try {
-                    await t.wo[api]([mkFnRow(undefined)])
-                }
-                catch (err) {
-                    rej = err
-                }
-                assert.strictEqual(rej === null ? 'resolved' : msgOf(rej), `can not ${api} by data[0] without valid id when autoGenPk is false`)
+            it(`del: ${name}: that item fails, the row whose key equals the carried id is kept`, async function() {
+                let t = mk()
+                let before = await seed(t, 'x', true)
+                assert.deepStrictEqual(await t.wo.del([mkEl()]), [{ n: 0, nDeleted: 0, ok: 0, err: 'invalid id: not a string at [data[0].id]' }])
+                assert.deepStrictEqual(await rows(t), before)
             })
-        }
-        it('del: id read as a number: the item fails as not a string without querying the descriptor', async function() {
-            let t = mk()
-            let r = await t.wo.del([mkFnRow(123)])
-            assert.deepStrictEqual(r, [{ n: 0, nDeleted: 0, ok: 0, err: 'invalid id: not a string at [data[0].id]' }])
-        })
-    })
-
-    //O1(自有不可列舉): cloneDeep會剝除資料列之自有不可列舉屬性, 唯不複製陣列內之函數(原樣交出), 其自有不可列舉之id為複本上唯一仍會出現者:
-    //視為未帶(autoGenPk為false時整批reject於without valid id; 若改以hasOwnProperty判定則被當成給了), 以此釘住「可列舉」之判準
-    describe('an own non-enumerable id on a function row is a not-given id (O1)', function() {
-        for (let api of ['insert', 'insertBulk', 'save']) {
-            it(`${api}: autoGenPk false rejects as not given`, async function() {
-                let t = mk({ autoGenPk: false })
-                let k = uniq()
-                let fn = Object.defineProperty(function() {}, 'id', { value: `fn-${k}`, enumerable: false, configurable: true })
-                let rej = null
-                try {
-                    await t.wo[api]([fn])
-                }
-                catch (err) {
-                    rej = err
-                }
-                assert.strictEqual(rej === null ? 'resolved' : msgOf(rej), `can not ${api} by data[0] without valid id when autoGenPk is false`)
-            })
-        }
-    })
-
-    //O10: 非物件之列(字串、數字; null與undefined為輸入無效之早退, 不進procPk)維持既有之原生TypeError(補值賦值於非物件)與整批性之「未帶」拒絕
-    describe('non-object rows keep their native behaviour (O10)', function() {
-        for (let api of ['insert', 'insertBulk', 'save']) {
-            for (let [name, mkRow, re] of [
-                ['string', () => 'abc', /Cannot create property 'id' on string/],
-                ['number', () => 5, /Cannot create property 'id' on number/],
-            ]) {
-                it(`${api}: a ${name} row keeps its native TypeError (autoGenPk true)`, async function() {
-                    let t = mk()
-                    let rej = null
-                    try {
-                        await t.wo[api]([mkRow()])
-                    }
-                    catch (err) {
-                        rej = err
-                    }
-                    assert.ok(rej instanceof TypeError, `got ${rej === null ? 'resolved' : msgOf(rej)}`)
-                    assert.ok(re.test(rej.message), rej.message)
-                    assert.deepStrictEqual(await rows(t), [])
-                })
-
-                it(`${api}: a ${name} row is a not-given id (autoGenPk false)`, async function() {
-                    let t = mk({ autoGenPk: false })
-                    let rej = null
-                    try {
-                        await t.wo[api]([mkRow()])
-                    }
-                    catch (err) {
-                        rej = err
-                    }
-                    assert.strictEqual(rej === null ? 'resolved' : msgOf(rej), `can not ${api} by data[0] without valid id when autoGenPk is false`)
-                })
-            }
         }
     })
 

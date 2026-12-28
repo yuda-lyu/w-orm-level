@@ -4,8 +4,12 @@
 
 - 語料 wire 案處置(2026-12-16,r28a): `api-diagwire` 之「wire案歸類全集」對 wsemi 1.9.116 語料 wire 案 24 個全數歸類(DETAIL 9、BRIEF 1、REJECT 2〔T07 與 DETAIL 重疊〕、NA 13);新增之 R28(持有共用之連線資源之錯誤值)判不適用: 本套件之 reject 經 `maskDiagErr`,惟下層 level(classic-level 原生 LevelDB,內嵌式、無網路連線)之錯誤只有訊息、`code` 與 `cause`,不持有 agent、socket、Session、分派器(理由見帳本 R-DIAG-01).
 - 語料 wire 案處置(2026-11-01,orm233): wsemi 1.9.36 之 A11(`genDiagFunLog` 之 `opt.safeKeys`)、C14(`getDiagBriefErr` 之 `types`)、U22(`getDiagSecrets` 之 `conns`)皆判不適用: `src/WOrmLevel.mjs` 只引入 `getDiag`(:23)與 `getDiagSecrets`(:24),兩者不引入 `genDiagFunLog`;宣告為 `paths`(`getStoragePaths`)、`codes:['level']`、`safeKeys:['mode']`(:154-157),無 `types`、`conns`.
-- 本輪(oa1681b,2026-12-27;排程第 1681 項甲輪與其修正輪,三套件一致): 決定儲存位置之設定給了而無效者建構時拋錯,任一段以點結尾者同;輸入於呼叫當下複製;`save` 之 `option.autoInsert` 讀取即拋錯者整批拒絕;`change` 事件交 `res` 之複本;`cloneRows.mjs` 與 w-orm-lmdb 同一份,`Buffer` 不再與呼叫端共用記憶體.皆為破壞性變更,見 README 與帳本〈破壞性變更紀錄〉.
-- 最近一次全套驗證(oa1681b,2026-12-27,晚於 1.0.114): `npm test` 為 **5698 passing / 210 pending / 0 failing**;`unit-storeopt`、`unit-copytime` 對改前 `src` 為 264 failing;改前改後對拍 1,200 組有效設定(6,058 次操作,含使用端回呼之次數與次序)0 處不同;逐行改壞 82 項皆抓到.只於 Windows 實測;本輪無外審.
+- 本輪(ka1773 與續輪 ka1773b,2026-12-28～29,晚於 1.0.117;w-orm-lowdb、w-orm-level、w-orm-lmdb 一致): 事件改經 wsemi `evEmit` 派發;批次內有不是一列之元素者整批拒絕;檢核與寫入皆不執行呼叫端之程式;他領域之 `Date`、`Map`、`ArrayBuffer` 等與本領域者結果相同.本套件另改條件以字串限定 `id` 者只讀取該些主鍵、`toJSON` 之輸出須保有同一 `id`、`BigInt` 於入口拒絕、開啟失敗與逾時之錯誤、`close()` 呼叫後之操作一律拒絕.皆見 `rulebook_evt.md` 與 README〈Breaking changes〉.
+  - 驗證: `npm test` 為 **5922 passing / 210 pending / 0 failing**;改前改後對拍 ka1773 為 330 組、ka1773b 為 300 組有效輸入,皆 0 處不同;機械變異 ka1773 抽樣 60 項殺 59,等價 1;ka1773b 改動行 128 項殺 126,補案後轉被殺 2,逐處改回 27 項全殺;三套件共用四檔 100 項殺 94,補案後轉被殺 3,等價 2,懸置 1.
+  - 量測(20,000 列): `select` 單一主鍵 216.1 → 0.59 毫秒,`$in` 100 個主鍵 357.6 → 2.54 毫秒,`delAll` 單一主鍵 279.9 → 1.52 毫秒.
+  - 未涵蓋: 只於 Windows 實測;本輪未另派外審.
+- 前輪(oa1681b,2026-12-27;排程第 1681 項甲輪與其修正輪,三套件一致): 決定儲存位置之設定給了而無效者建構時拋錯,任一段以點結尾者同;輸入於呼叫當下複製;`save` 之 `option.autoInsert` 讀取即拋錯者整批拒絕;`change` 事件交 `res` 之複本;`cloneRows.mjs` 與 w-orm-lmdb 同一份,`Buffer` 不再與呼叫端共用記憶體.皆為破壞性變更,見 README 與帳本〈破壞性變更紀錄〉.
+- 前次全套驗證(oa1681b,2026-12-27,晚於 1.0.114): `npm test` 為 **5698 passing / 210 pending / 0 failing**;`unit-storeopt`、`unit-copytime` 對改前 `src` 為 264 failing;改前改後對拍 1,200 組有效設定(6,058 次操作,含使用端回呼之次數與次序)0 處不同;逐行改壞 82 項皆抓到.只於 Windows 實測;本輪無外審.
 - 前一次全套驗證(2026-12-26,`save` 以給了之欄整個取代,R-MERGETYPE-01 改寫,晚於 1.0.113): 2026-12-27 改內容比對後 `npm test` 為 **5223 passing / 210 pending / 0 failing**.改前改後比對: 5156 組新舊值中 341 組不同(有給之欄為陣列或物件而缺庫內內容者),17 組只差鍵序,餘 4798 組與 75 段操作序列 0 處不同.變異見 `rulebook_row.md`.
 - 前一次全套驗證(2026-12-26,輸入之列五條規則與 `save` 之合併、比對、`autoInsert` 三條規則,晚於 1.0.112): `npm test` 於 wsemi 1.9.127 與未發布之 1.9.128 皆 **5201 passing / 210 pending / 0 failing**.改前改後比對: 五條規則 11010 案 0 處不同;三條規則 11166 案中 288 案不同,逐類核對皆為該三條規則所定者.變異見 `rulebook_row.md`.
 - 前一次全套驗證(2026-12-16,r28a〔登錄 wire 案 R28,`src/` 0 改動〕,wsemi 1.9.116): `npm test`(單一 `quiet-run --lock`)**4981 passing / 210 pending / 0 failing**(8 分 14 秒,exit 0;210 pending 為既有之 GridFS 案;跟跑時 4980 passing / 1 failing,僅「wire案歸類全集」因 R28 未歸類).
@@ -30,6 +34,15 @@
 | `save` 有給之欄整個取代、未給之欄保留,不往內合併;內容相同以存入後之內容判定;`option.autoInsert` 僅嚴格之 `false` 才不插入,讀取即拋錯者整批拒絕 | 已套(2026-12-26;整個取代晚於 1.0.113,餘晚於 1.0.112) | R-MERGETYPE-01、R-SAMEJSON-01、R-AUTOINS-01(`rulebook_row.md`) | `unit-savetype` |
 | 決定儲存位置之設定(`opt`、`opt.url`、`opt.db`、`opt.cl`)給了而無效者建構時拋錯,不改用預設;未給(`undefined`、`null`)者取預設;任一段以點結尾者拒絕 | 已套(2026-12-27,晚於 1.0.114) | R-STOREOPT-01 | `unit-storeopt`(工具 `test/tools/storeOptCases.mjs`) |
 | 輸入(資料、選項、條件)於呼叫當下讀取並複製,呼叫返回後改動不影響該次操作;`Error`、`URL`、帶自訂型別標籤之物件不複製 | 已套(2026-12-27,晚於 1.0.114) | R-ORMSTR-01、R-WRITE-ERR-01 規則 1 | `unit-copytime`(工具 `test/tools/copyTimeCases.mjs`) |
+| `change`、`error` 之每個監聽函數皆被呼叫;同步拋錯與 Promise 被拒者各輸出一次診斷,不影響操作 | 已套(2026-12-28,晚於 1.0.117) | `rulebook_evt.md`: R-EVSEND-01 | `unit-eventsend`(工具 `test/tools/eventSendScenario.mjs`) |
+| `insert`、`insertBulk`、`save` 之批次內有不是一列之元素者整批拒絕;陣列只以 `Array.isArray` 判定 | 已套(2026-12-28,晚於 1.0.117) | `rulebook_evt.md`: R-ROWSHAPE-01 | `unit-rowshape` |
+| 檢核與寫入皆不執行呼叫端之程式(遮蔽繼承之存取器);他領域之內建值與本領域者結果相同;緩衝區已分離者整批拒絕 | 已套(2026-12-28,晚於 1.0.117) | `rulebook_evt.md`: R-OWNDATA-01 | `unit-copyrows`、`unit-wellformed`、`unit-interfere`(工具 `test/tools/randOps.mjs`) |
+| `select`、`delAll` 之條件以字串限定 `id` 者(等值、`$eq`、`$in`,含最上層 `$and` 之任一項)只讀取該些主鍵之列,次序與走訪整表相同 | 已套(2026-12-28,晚於 1.0.117) | `rulebook_evt.md`: R-PKFIND-01 | `unit-find-bypk` |
+| 帶 `toJSON` 之列,其輸出須保有同一 `id`,否則拒絕;檢查與存入為同一份 | 已套(2026-12-29,晚於 1.0.117) | `rulebook_evt.md`: R-ROWKEY-01 | `unit-jsonrow` |
+| 含 `BigInt` 之列於入口整批拒絕,與是否需要寫入無關 | 已套(2026-12-29,晚於 1.0.117;`src/chkBigInt.mjs` 與 w-orm-lowdb 逐字相同) | `rulebook_evt.md`: R-BIGINT-01 | `unit-jsonrow` |
+| 開啟失敗之實例,各操作之 `Error` 帶 `code` `LEVEL_DATABASE_NOT_OPEN`;等待開啟以 10 秒為限,逾時者以 `Error` 拒絕 | 已套(2026-12-29,晚於 1.0.117) | `rulebook_evt.md`: R-OPEN-01 | `unit-openclose` |
+| `close()` 一呼叫即視為已關閉,其後之操作一律拒絕,先前送出者照常完成 | 已套(2026-12-29,晚於 1.0.117) | `rulebook_evt.md`: R-CLOSE-01 | `unit-openclose`、`unit-closed` |
+| 同一資料庫不能同時開啟兩次(LevelDB 之獨佔鎖),故快取與佇列不需跨實例之登記 | 不適用(2026-12-28 查證) | `rulebook_evt.md`: R-FILEKEY-01 | `unit-filekey` |
 | `change` 事件之 `res` 為複本,監聽者改寫不影響回傳 | 已套(2026-12-27,晚於 1.0.114) | R-EVENTRES-01(`rulebook_row.md`) | `unit-event-res` |
 | 位元組值不與呼叫端共用記憶體(含打包後之 `dist`) | 已套(2026-12-27,晚於 1.0.114) | R-VIEWBYTES-01 規則 3(`rulebook_row.md`) | `unit-bufcopy` |
 | 字串良構(主鍵、寫入資料、`opt.url/db/cl`) | 已套 | R-ORMSTR-01 | `unit-wellformed` |
@@ -39,7 +52,7 @@
 
 ## R-DIAG-01 現況(mig-level)
 
-- 實作: 遮罩、摘要、出口全用 wsemi ≥ 1.9.31 之 `getDiag`/`getDiagSecrets`(`src/getDiag.mjs` 已刪,D1 單一實作);本套件診斷面只有宣告與接線(`src/` 除四個列處理函數 `cloneRows`、`hasRows`、`dropUndefined`、`isSameJson` 與儲存位置之檢核 `chkStoreOpt.mjs` 外只有兩個檔;2026-11-20 起本地 `probeReadable.mjs` 已刪,改用 wsemi `chkReadable`): `src/getStoragePaths.mjs`(`paths` 來源:儲存位址與 url,原樣+cwd 絕對路徑)與 `src/WOrmLevel.mjs`(`getDiag(opt, { secrets: getDiagSecrets({ paths }), codes: ['level'], safeKeys: ['mode'] })`、`mkOwnErr`/`outErr`/`outMsg`).
+- 實作: 遮罩、摘要、出口全用 wsemi ≥ 1.9.31 之 `getDiag`/`getDiagSecrets`(`src/getDiag.mjs` 已刪,D1 單一實作);本套件診斷面只有宣告與接線(`src/` 除七個列處理函數 `cloneRows`、`copyRows`、`hasRows`、`dropUndefined`、`isSameJson`、`chkBigInt`、`toJsonRow` 與儲存位置之檢核 `chkStoreOpt.mjs` 外只有兩個檔;2026-11-20 起本地 `probeReadable.mjs` 已刪,改用 wsemi `chkReadable`): `src/getStoragePaths.mjs`(`paths` 來源:儲存位址與 url,原樣+cwd 絕對路徑)與 `src/WOrmLevel.mjs`(`getDiag(opt, { secrets: getDiagSecrets({ paths }), codes: ['level'], safeKeys: ['mode'] })`、`mkOwnErr`/`outErr`/`outMsg`).
 - 預設輸出: `change handler threw { mode, errType, errCode? }` / `error handler threw { … }`(`console.log`,stdout);`logDetail:true` 輸出 `console.log(標籤, 細節)`(遮罩拷貝);`funLog(label, safe, detail)` 取代 console,`detail` 為遮罩拷貝.
 - 診斷輸出自身拋錯(2026-12-10 ol1051 起依 wsemi 1.9.112): 取細節拋錯時細節為 `(unprintable)`;`console.log` 每次診斷恰呼叫一次,其本身拋錯即放棄、不補寫;操作結果不受影響.測試 `api-diaglog`〈規則⑥〉change、error 兩站;README〈診斷輸出〉、`src/WOrmLevel.mjs` JSDoc 註同步.
 - 儲存位址視同連線字串: 診斷輸出(細節)遮為 `***`;**對外錯誤值不遮路徑**(Q3).
@@ -76,7 +89,7 @@
 - 實作(`src/WOrmLevel.mjs`): `getOptVal`(建構 `opt` 容器/成員)、`getOpt`(`option`)、`copyData`(`cloneRows` 包裝,4 個寫入入口)、`guardRead`(複本之後之讀取: `toJSON`、繼承存取器、`save` 取有給之欄、`del` 之 id)、`mkInErr`/`inErrs`(固定詞彙之本套件錯誤與登記,各 Core 之 `catch` 見之即 `data = null`)、`procPk`(id 讀取與補主鍵指派)、`procClosed`(事件 `data` 之標籤可讀性).
 - 口徑: 容器不可讀 → `invalid opt`/`invalid option`;成員存取器拋錯 → `invalid opt.<名>`/`invalid option.<名>`/`invalid data`;複製階段之巢狀不可讀值與過深/null 原型 Date → `invalid data`(不分辨頂層與巢狀);入口階段拒絕之 `error` 事件 `data` 為 `null`;`selectByPk` 不可讀 `pk` reject `invalid pk`;主鍵給了而無效 → `invalid id: not a string`(R-PKGIVEN-01,已合).
 - 不相容變更: README〈Breaking changes〉、JSDoc、帳本〈破壞性變更紀錄〉.
-- 已知邊界(帳本有詳述): 有狀態之存取器(第 N 次讀才拋錯)於複本之後之重複讀取未包裝;逐筆路徑之 `error` 事件 `data` 為複本;`del` 之原型存取器 `id` 回已撤銷之 Proxy 者仍為該筆 `ok:0`.
+- 已知邊界(帳本有詳述): 逐筆路徑之 `error` 事件 `data` 為複本;原型上之存取器一律不讀取(R-OWNDATA-01).
 - 版號/發布: 由主控與使用者處理(本輪未動 `package.json` 之 `version`,未 commit).
 
 ## 已知缺口與待辦

@@ -266,133 +266,63 @@ describe('align-readable', function() {
             }
         })
 
-        //複本保留原型: 類別實例原型上之存取器於複本上仍執行呼叫端之程式
-        describe('accessors on the prototype of a row (the copy keeps the prototype)', function() {
-            let mkIdThrows = () => mkInst(() => {
-                throw new Error('id-acc-boom')
-            })
-            let mkInherited = () => {
-                let proto = {}
-                Object.defineProperty(proto, 'x', {
-                    get() {
-                        throw new Error('inh-acc-boom')
-                    },
-                    enumerable: true,
-                })
-                let o = Object.create(proto)
-                o.id = 'i1'
-                o.a = 1
-                return o
-            }
-            let mkToJsonThrows = () => {
-                class T {
-                    constructor() {
-                        this.id = 't1'
-                        this.a = 1
-                    }
-
-                    get toJSON() {
-                        throw new Error('toJSON-acc-boom')
-                    }
-                }
-                return new T()
-            }
-            let w4 = ['insert', 'insertBulk', 'save', 'del']
+        //原型上之存取器於複製後不讀取(帳本R-OWNDATA-01), 故其拋錯不影響操作
+        describe('accessors on the prototype of a row are never read', function() {
             let w3 = ['insert', 'insertBulk', 'save']
-            //2026-11-20(第569項olv569, 帳本R-PKOWN-01)起移出本表二案: 「id getter回傳已撤銷之Proxy」與「id setter拋錯(補主鍵時之指派)」——
-            //原型上之id屬繼承而非自有可列舉, 視為未帶: 其回傳值不被探測(見unit-probe-readable〈id read through a prototype accessor〉), 補主鍵以defineProperty不執行setter(見unit-pk-own O9)
-            let cases = [
-                { key: 'id getter throws', mk: mkIdThrows, fns: w4 },
-                { key: 'inherited enumerable accessor of a nested field throws (read by the well-formedness check)', mk: mkInherited, fns: w3 },
-                { key: 'toJSON accessor on the prototype throws (read by the Date range walk)', mk: mkToJsonThrows, fns: w3 },
-            ]
-            for (let apk of [true, false]) {
-                describe(`autoGenPk ${apk}`, function() {
-                    let wo = null
-                    let ob = null
-                    before(async function() {
-                        wo = mk(`a2-proto-${apk}`, { autoGenPk: apk })
-                        ob = mkObserver(wo)
-                        await wo.insertBulk(seed())
+            let mkRow = (key, enumerable, own, counter) => {
+                let proto = {}
+                Object.defineProperty(proto, key, {
+                    get() {
+                        counter.n++
+                        throw new Error('acc-boom')
+                    },
+                    enumerable,
+                })
+                return Object.assign(Object.create(proto), own)
+            }
+            let wo = null
+            let ob = null
+            before(function() {
+                wo = mk('a2-proto', { autoGenPk: false })
+                ob = mkObserver(wo)
+            })
+            beforeEach(async function() {
+                await wo.delAll()
+                await wo.insertBulk(seed())
+            })
+            for (let [key, enumerable] of [['x', true], ['toJSON', false], ['toJSON', true]]) {
+                for (let fn of w3) {
+                    it(`${fn}: ${enumerable ? 'enumerable' : 'non-enumerable'} accessor '${key}' that throws: 0 reads, only the own fields are stored`, async function() {
+                        let counter = { n: 0 }
+                        let own = () => ({ id: 'i1', a: 1, o: mkRow(key, enumerable, { b: 2 }, counter) })
+                        let out = await ob.run(() => wo[fn]([mkRow(key, enumerable, own(), counter)]))
+                        assert.strict.equal(out.ok, true, String(out.err && out.err.message))
+                        assert.strict.equal(counter.n, 0)
+                        assert.deepStrictEqual(await wo.selectByPk('i1'), { id: 'i1', a: 1, o: { b: 2 } })
                     })
-                    for (let c of cases) {
-                        for (let fn of c.fns) {
-                            it(`${fn}: ${c.key}: rejects invalid data, data null, database unchanged`, async function() {
-                                let snapBefore = await snap(wo)
-                                let e = entries4.find((v) => v.fn === fn)
-                                let out = await ob.run(() => e.call(wo, [c.mk()]))
-                                await chkRej(wo, out, fn, rd('data'), snapBefore)
-                            })
-                        }
+                }
+            }
+            for (let fn of [...w3, 'del']) {
+                it(`${fn}: id getter that throws: 0 reads, the row counts as having no id`, async function() {
+                    let counter = { n: 0 }
+                    let snapBefore = await snap(wo)
+                    let out = await ob.run(() => wo[fn]([mkRow('id', false, { a: 1 }, counter)]))
+                    assert.strict.equal(counter.n, 0)
+                    if (fn === 'del') {
+                        assert.deepStrictEqual(out.val, [{ n: 0, nDeleted: 0, ok: 0, err: 'invalid id: not a string at [data[0].id]' }])
                     }
-                    it('save with an existing id: the inherited accessor throwing is rejected as invalid data, data null', async function() {
-                        let proto = {}
-                        Object.defineProperty(proto, 'x', {
-                            get() {
-                                throw new Error('inh-acc-boom')
-                            },
-                            enumerable: true,
-                        })
-                        let o = Object.create(proto)
-                        o.id = 'seed1'
-                        o.a = 2
-                        let snapBefore = await snap(wo)
-                        let out = await ob.run(() => wo.save([o]))
-                        await chkRej(wo, out, 'save', rd('data'), snapBefore)
-                    })
+                    else {
+                        assert.strict.equal(out.err.message, `can not ${fn} by data[0] without valid id when autoGenPk is false`)
+                    }
+                    assert.deepStrictEqual(await snap(wo), snapBefore)
                 })
             }
-
-            //有狀態之繼承存取器(第N次讀取才拋錯): save對既有主鍵之處理, 複本之後之各讀取站(良構檢核、取待寫入之欄、寫入前之再檢核)皆經guardRead,
-            //不論存取器自第幾次讀取起拋錯, 拋出者之文字皆不外洩; 且整批與逐筆兩種通道皆出現(使再檢核站之guard可被鑑別)
-            describe('stateful inherited accessor that starts to throw at the N-th read (save on an existing id)', function() {
-                let mkStateful = (limit, counter) => {
-                    let proto = {}
-                    Object.defineProperty(proto, 'x', {
-                        get() {
-                            counter.n++
-                            if (counter.n > limit) {
-                                throw new Error('stateful-boom')
-                            }
-                            return 1
-                        },
-                        enumerable: true,
-                    })
-                    let o = Object.create(proto)
-                    o.id = 'seed1'
-                    o.a = 2
-
-                    //巢狀之非純物件: 其繼承存取器於寫入前之再檢核(chkOrmData(vIn))再被讀取
-                    o.n = Object.create(proto)
-                    return o
-                }
-                it('for every read index, the thrower\'s text is never leaked; both the whole-batch and the per-item channels occur with the fixed message', async function() {
-                    let wo = mk('a2-stateful')
-                    let ob = mkObserver(wo)
-                    await wo.insertBulk(seed())
-                    let c0 = { n: 0 }
-                    let r0 = await ob.run(() => wo.save([mkStateful(Infinity, c0)]))
-                    assert.strict.equal(r0.ok, true)
-                    let nReads = c0.n
-                    assert.strict.ok(nReads >= 3, `the accessor is read at the well-formedness check (2) and the check on the fields to be written (got ${nReads})`)
-                    let kinds = new Set()
-                    for (let lim = 0; lim < nReads; lim++) {
-                        let c = { n: 0 }
-                        let out = await ob.run(() => wo.save([mkStateful(lim, c)]))
-                        let dump = JSON.stringify([out.ok, out.err && out.err.message, out.val, out.evs.map((v) => [v.t, v.mode, v.err])])
-                        assert.strict.ok(!/stateful-boom/.test(dump), `the thrower's text leaked when the accessor starts to throw at read ${lim}: ${dump}`)
-                        if (out.ok === false) {
-                            assert.strict.equal(out.err.message, rd('data'))
-                            kinds.add('batch')
-                        }
-                        else if (out.val[0].ok === 0) {
-                            assert.strict.equal(out.val[0].err, rd('data'))
-                            kinds.add('item')
-                        }
-                    }
-                    assert.strict.ok(kinds.has('batch'), 'the whole-batch channel (well-formedness check) occurred')
-                    assert.strict.ok(kinds.has('item'), 'the per-item channel (check on the fields to be written) occurred')
-                })
+            it('save with an existing id: the inherited accessor is not read, the own fields are updated', async function() {
+                let counter = { n: 0 }
+                let out = await ob.run(() => wo.save([mkRow('x', true, { id: 'seed1', a: 2 }, counter)]))
+                assert.strict.equal(counter.n, 0)
+                assert.deepStrictEqual(out.val, [{ n: 1, nInserted: 0, nModified: 1, ok: 1 }])
+                assert.deepStrictEqual(await wo.selectByPk('seed1'), { id: 'seed1', a: 2 })
             })
         })
     })
@@ -626,10 +556,11 @@ describe('align-readable', function() {
     //src不得殘留原錯誤之交出路徑: 複製與讀取站點皆經固定詞彙之包裝(原始碼鎖定, 行為由上列案例驗證)
     describe('source: the copy and read sites go through the fixed-message wrappers', function() {
         let code = fs.readFileSync('./src/WOrmLevel.mjs', 'utf8').split('\n').filter((ln) => !/^\s*\/\//.test(ln)).join('\n')
-        it('cloneDeep is called directly only for the 2 useCache copies and the res of the change event, cloneRows only inside copyData; get(opt/option, ...) only inside getOptVal and getOpt; the post-copy reads are wrapped by guardRead', function() {
+        it('cloneDeep is called directly only for the 2 useCache copies and the res of the change event, copyRows only inside copyData; get(opt/option, ...) only inside getOptVal and getOpt; the post-copy reads are wrapped by guardRead', function() {
             assert.strict.equal((code.match(/\bcloneDeep\(/g) || []).length, 3, 'the 2 useCache copies in getData and the res in emitChange')
-            assert.strict.equal((code.match(/\bcloneRows\(/g) || []).length, 1, 'copyData (R-ROWUNIT-01)')
-            assert.strict.equal((code.match(/\bguardRead\(/g) || []).length, 10, 'chkDataDate 3 + procWellFormed 2 + save msgs 1 + save given fields 1 + save chkOrmData on the given fields 1 + del id reads 2 (the definition is not a call)')
+            assert.strict.equal((code.match(/\bcopyRows\(/g) || []).length, 1, 'copyData (R-ROWUNIT-01)')
+            assert.strict.equal((code.match(/\bcloneRows\(/g) || []).length, 0, 'cloneRows is called only by copyRows')
+            assert.strict.equal((code.match(/\bguardRead\(/g) || []).length, 6, 'chkDataDate 3 + procWellFormed 2 + save msgs 1 (the definition is not a call)')
             assert.strict.equal((code.match(/\bdata = clone(Deep|Rows)\(/g) || []).length, 0, 'no direct cloneDeep(data) or cloneRows(data) at the write entries')
             assert.strict.equal((code.match(/\bcopyData\(/g) || []).length, 1, 'copyData is called only inside copyIn')
             assert.strict.equal((code.match(/\bcopyIn\(data\)/g) || []).length, 3, 'insertIn, saveIn and rowsIn')

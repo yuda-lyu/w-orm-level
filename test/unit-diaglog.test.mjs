@@ -83,8 +83,8 @@ describe('diaglog: 單一出口掃描(規則①, D1單一實作)', function() {
     let reOut = [/\bconsole\b/, /\bstdout\b/, /\bstderr\b/, /\bemitWarning\b/, /\brequire\b/, /\bimport\s*\(/]
     let reEnv = [/\bprocess\b/, /\bglobalThis\b/, /\bglobal\b/]
 
-    it('src只有WOrmLevel.mjs、getStoragePaths.mjs、儲存位置設定之檢核chkStoreOpt.mjs與四個列處理函數: 無自寫之getDiag.mjs(遮罩、摘要與出口一律用wsemi之共用實作)', function() {
-        assert.deepStrictEqual(files.sort(), ['WOrmLevel.mjs', 'chkStoreOpt.mjs', 'cloneRows.mjs', 'dropUndefined.mjs', 'getStoragePaths.mjs', 'hasRows.mjs', 'isSameJson.mjs'])
+    it('src只有WOrmLevel.mjs、getStoragePaths.mjs、儲存位置設定之檢核chkStoreOpt.mjs與七個列處理函數: 無自寫之getDiag.mjs(遮罩、摘要與出口一律用wsemi之共用實作)', function() {
+        assert.deepStrictEqual(files.sort(), ['WOrmLevel.mjs', 'chkBigInt.mjs', 'chkStoreOpt.mjs', 'cloneRows.mjs', 'copyRows.mjs', 'dropUndefined.mjs', 'getStoragePaths.mjs', 'hasRows.mjs', 'isSameJson.mjs', 'toJsonRow.mjs'])
     })
 
     it('WOrmLevel.mjs之診斷出口來自wsemi/src/getDiag.mjs與getDiagSecrets.mjs, 不另寫等價實作', function() {
@@ -163,19 +163,20 @@ describe('diaglog: 站點盤點(R-DIAG-01站點全集, 原始碼鎖定; 行為�
         assert.deepStrictEqual(m, { 'new Error(msg)': 1, 'pf.err': 2, 'res': 7 })
     })
 
-    it('throw之全集: 固定詞彙mkOwnErr(7)與mkInErr(11)、建構期固定訊息(4; 另有2處在chkStoreOpt.mjs, 見下案)、isoFind之固定訊息(1含於其中)、外來值經diag.err(2: Level建構與close)', function() {
+    it('throw之全集: 固定詞彙mkOwnErr(8, 另有1處加上code)與mkInErr(8)、建構期固定訊息(4; 另有2處在chkStoreOpt.mjs, 見下案)、isoFind之固定訊息(1含於其中)、外來值經diag.err(2: Level建構與close)', function() {
         let ts = (code.match(/\bthrow\s+(?:new Error\(|mkOwnErr\(|mkInErr\(|diag\.err\()/g) || []).map((s) => s.replace(/\s+/g, ' '))
         let m = {}
         for (let t of ts) {
             m[t] = (m[t] || 0) + 1
         }
         assert.deepStrictEqual(m, {
-            'throw mkOwnErr(': 7, //waitOpen、procPk(未帶主鍵)、procWellFormed、chkDataDate、insertBulk主鍵衝突、save逐筆(2)
-            'throw mkInErr(': 11, //呼叫端給的值不可讀(固定詞彙invalid <名稱>: must be a readable value, error事件之data為null): getOpt(2)、copyData、guardRead、chkDataReadable(2)、procPk(3: id讀取拋錯、setter拋錯、id不可讀)、selectByPk之pk、getOptBol(option.returnList、option.autoInsert)
+            'throw mkOwnErr(': 8, //waitOpen(等待逾時)、assertRows(不是物件之元素)、procPk(未帶主鍵)、toRow(toJSON之輸出沒有同一主鍵)、procWellFormed、chkDataDate、insertBulk主鍵衝突、save逐筆
+            'throw mkInErr(': 8, //呼叫端給的值不可讀(固定詞彙invalid <名稱>: must be a readable value, error事件之data為null): getOpt(2)、copyData、guardRead、chkDataReadable(2)、selectByPk之pk、getOptBol(option.returnList、option.autoInsert)
             'throw new Error(': 4, //chkOptReadable(invalid opt.<名>: must be a readable value)、getOptVal(2: invalid opt與invalid opt.<名>)與isoFind(invalid find: Date year...)
             'throw diag.err(': 2,
         })
-        assert.strictEqual(count(/\bthrow\b/g), 27) //上列24(7+11+4+2)＋throw err原樣重拋3(guardRead之本套件自身之錯誤、procPk之非物件列之原生TypeError、takeIn之輪到時重拋), 無其他throw
+        assert.strictEqual(count(/\bthrow Object\.assign\(mkOwnErr\([^\n]+\), \{ code: 'LEVEL_DATABASE_NOT_OPEN' \}\)/g), 1) //waitOpen(開啟失敗)
+        assert.strictEqual(count(/\bthrow\b/g), 25) //上列23(8+8+4+2+1)＋throw err原樣重拋2(guardRead之本套件自身之錯誤、takeIn之輪到時重拋), 無其他throw
 
         //new Error之全集(7): mkOwnErr內1、chkOptReadable 1、getOptVal 2、isoFind 1、procClosed 1、selectCore之can not select 1, 皆為固定詞彙(不經遮罩)
         assert.strictEqual(count(/\bnew Error\(/g), 7)

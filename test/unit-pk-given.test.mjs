@@ -390,16 +390,19 @@ describe('pk given', function() {
                         }
                     }
                 }
-                it('insert: accessor that itself throws: the fixed message (the thrower\'s text is not echoed), one error event with data null, database unchanged [A2, A4]', async function() {
+                it('insert: accessor that itself throws: never read, the row counts as having no id (R-OWNDATA-01)', async function() {
+                    let nRead = 0
                     let out = await ob.run(() => wo.insert(mkInst(() => {
+                        nRead++
                         throw new Error('accessor-boom')
                     })))
-                    assert.strict.equal(out.ok, false)
-                    assert.strict.equal(out.err.message, 'invalid data: must be a readable value')
-                    let evErr = out.evs.filter((v) => v.t === 'error')
-                    assert.strict.equal(evErr.length, 1)
-                    assert.strict.ok(evErr[0].data === null, 'error event data is null')
-                    assert.deepStrictEqual(await ids(wo), ['seed1'])
+                    assert.strict.equal(nRead, 0)
+                    assert.strict.equal(out.ok, apk)
+                    assert.strict.equal(out.evs.filter((v) => v.t === 'error').length, apk ? 0 : 1)
+                    if (!apk) {
+                        assert.strict.equal(out.err.message, 'can not insert by data[0] without valid id when autoGenPk is false')
+                    }
+                    assert.deepStrictEqual(await ids(wo), apk ? ['<gen>', 'seed1'] : ['seed1'])
                 })
             })
         }

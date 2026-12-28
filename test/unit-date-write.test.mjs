@@ -149,7 +149,7 @@ describe('date-write', function() {
         { name: 'beside valid Dates', rec: (d) => [{ id: 'p0', a: ok(), t: d, b: ok() }], path: 'data[0].t' },
         { name: 'several in one record (first by key order)', rec: (d, x) => [{ id: 'p0', t1: d, t2: x, t3: x }], path: 'data[0].t1' },
         { name: 'single object not array', rec: (d) => ({ id: 'p0', t: d }), path: 'data[0].t' },
-        { name: 'bare Date as array element', rec: (d) => [d], path: 'data[0]', rejectOnly: true },
+        { name: 'bare Date as array element', rec: (d) => [d], msg: 'invalid data[0]: must be an object', rejectOnly: true }, //不是一列(帳本R-ROWSHAPE-01), 先於日期之檢核
     ]
     let recsOf = (data) => (Array.isArray(data) ? data : [data])
 
@@ -171,7 +171,7 @@ describe('date-write', function() {
                     let data = pos.rec(D(bad.ms), D(MS.big))
                     let nodes = leaves(data)
                     let out = await ob.run(() => entry.call(wo, data))
-                    chkRej(out, entry, expectMsg(pos.path))
+                    chkRej(out, entry, pos.msg ?? expectMsg(pos.path))
                     for (let e of bad.echo) {
                         assert.strict.ok(out.err.message.indexOf(e) < 0, `message should not echo the value (${e}): ${out.err.message}`)
                     }
@@ -356,21 +356,22 @@ describe('date-write', function() {
         })
     }
 
-    //ArrayBuffer視圖: Buffer取toJSON輸出而不含自有屬性(不走訪); 其餘視圖(TypedArray、DataView)無toJSON, 自有屬性照常序列化, 其內之範圍外Date須拒收(外審F-01)
+    //ArrayBuffer視圖: 只複製其位元組(帳本R-VIEWBYTES-01), 另掛於其上之屬性不檢核亦不存入
     for (let entry of entries) {
-        for (let [name, mkv] of [
-            ['Uint8Array', () => new Uint8Array([1, 2])],
-            ['Float64Array', () => new Float64Array(2)],
-            ['DataView', () => new DataView(new ArrayBuffer(2))],
+        for (let [name, mkv, stored] of [
+            ['Uint8Array', () => new Uint8Array([1, 2]), { 0: 1, 1: 2 }],
+            ['Float64Array', () => new Float64Array(2), { 0: 0, 1: 0 }],
+            ['DataView', () => new DataView(new ArrayBuffer(2)), {}],
         ]) {
-            it(`should reject ${entry.name} by out-of-range Date set on a ${name}`, async function() {
+            it(`should accept ${entry.name} by out-of-range Date set on a ${name}, the extra property is not stored`, async function() {
                 await reset(entry)
-                let before = await snap()
                 let view = mkv()
                 view.bad = D(MS.big)
                 let out = await ob.run(() => entry.call(wo, [{ id: 'p0', v: view }]))
-                chkRej(out, entry, expectMsg('data[0].v.bad'))
-                assert.strict.deepStrictEqual(await snap(), before)
+                assert.strict.equal(out.ok, true, `should resolve but got: ${out.err}`)
+                if (entry.writes) {
+                    assert.strict.deepStrictEqual((await wo.selectByPk('p0')).v, stored)
+                }
             })
         }
         it(`should accept ${entry.name} by out-of-range Date set on a Buffer because JSON takes its toJSON output only`, async function() {
@@ -526,6 +527,36 @@ describe('date-write', function() {
                 let out = await ob.run(() => entry.call(wo, [rec]))
                 let expect = full.length > 120 ? `...${full.slice(-100)}` : full
                 chkRej(out, entry, expectMsg(expect))
+            })
+        }
+
+        //截短之切點落於成對代理之低位者, 往後移一碼元而不切開(同cvOrmFind之訊息), 訊息維持良構; 切點為高位或其他字元者不移
+        for (let { name, ch, at, drop, quoted } of [
+            { name: 'low half DC00', ch: '\u{10400}', at: 1, drop: 1 },
+            { name: 'low half DFFF', ch: '\u{20BFF}', at: 1, drop: 1 },
+            { name: 'high half D801', ch: '\u{10400}', at: 0, drop: 0 },
+            { name: 'high half DBFF', ch: '\u{10FC00}', at: 0, drop: 0, quoted: true },
+            { name: 'U+E000', ch: '\uE000', at: 0, drop: 0, quoted: true },
+        ]) {
+            it(`should keep the truncated path well-formed for ${entry.name} (${name} at the cut)`, async function() {
+                await reset(entry)
+                let pre = 'data[0].kkkkkkkkkk.kkkkkkkkkk'
+                let seg = quoted ? `["a${ch}b"]` : `.a${ch}b`
+                let nPost = 100 - (seg.length - seg.indexOf(ch) - at)
+                let keys = []
+                while (nPost > 21) { //每段'.'加10字元, 末段留2至21字元
+                    keys.push('z'.repeat(10))
+                    nPost -= 11
+                }
+                keys.push('z'.repeat(nPost - 1))
+                let full = `${pre}${seg}${keys.map((k) => `.${k}`).join('')}`
+                assert.strict.equal(full.indexOf(ch) + at, full.length - 100)
+                assert.strict.ok(full.length > 120)
+                let o = ['k'.repeat(10), 'k'.repeat(10), `a${ch}b`, ...keys].reduceRight((v, k) => ({ [k]: v }), D(MS.big))
+                let out = await ob.run(() => entry.call(wo, [{ id: 'p0', ...o }]))
+                let expect = expectMsg(`...${full.slice(-100 + drop)}`)
+                assert.strict.ok(expect.isWellFormed())
+                chkRej(out, entry, expect)
             })
         }
     }

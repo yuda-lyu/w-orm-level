@@ -12,7 +12,7 @@ import { arr1Getter, proxyOwnKeysThrows, proxyTagThrows, proxyRevoked, proxyGopd
 
 //呼叫端給的值之可讀性(帳本R-PROBE-01; 2026-11-20起改用wsemi之chkReadable, 刪除本地之src/probeReadable.mjs): wsemi 1.9.69起判斷函數(isestr、isbol、iseobj、isearr等)對讀取即拋錯之值
 //(已撤銷之Proxy、Symbol.toStringTag或陷阱拋錯者、元素存取器拋錯之陣列等)回false而不拋錯. 規則(各案註解之[規則N]):
-//  1. 站點之判斷函數回false時以chkReadable分辨[不可讀]與[可讀而型別不符], 不可讀者走該站點之原失敗通道: 寫入入口(寫入方法之data、option.returnList、option.autoInsert與經原型存取器讀出之id)與selectByPk(pk)為error事件恰一次且先於reject、
+//  1. 站點之判斷函數回false時以chkReadable分辨[不可讀]與[可讀而型別不符], 不可讀者走該站點之原失敗通道: 寫入入口(寫入方法之data、option.returnList、option.autoInsert)與selectByPk(pk)為error事件恰一次且先於reject、
 //     不發change、資料庫不變、其後之佇列照常; 建構層(opt.url、db、cl、useCache、autoGenPk)為同步throw、不建立資料夾
 //  2. 訊息為固定詞彙invalid <名稱>: must be a readable value(V19), 不含原例外文字(V20): 名稱為opt、opt.url、opt.db、opt.cl、opt.useCache、opt.autoGenPk、option、option.returnList、option.autoInsert、pk、data(經原型存取器讀出之id同名稱data; 2026-11-20 oro557b2起, 原data[k].id改為data)
 //  3. 可讀而型別不符者行為不變: data走輸入無效早退(n:0或[]), pk回null, returnList、autoInsert、useCache、autoGenPk採忽略(預設; opt本身與opt.url、db、cl則拒絕, 見unit-storeopt);透明之Proxy為可讀; 僅Symbol鍵而描述子可讀之Proxy為可讀(輸入無效)
@@ -88,7 +88,7 @@ describe('probe-readable', function() {
             assert.strict.ok(/import chkReadable from 'wsemi\/src\/chkReadable\.mjs'/.test(code))
             assert.strict.ok(!/probeReadable|probeTag/.test(code.replace(/\/\/.*$/gm, '')), 'no local probe function is called')
         })
-        it('chkReadable call sites are exactly the 8 inventoried ones (chkOptReadable for useCache and autoGenPk, getOptVal opt container, getOpt option container, getOptBol option.returnList and option.autoInsert, procClosed event data, chkDataReadable for the 4 data sites, procPk id, selectByPk pk); url, db, cl and opt itself are in chkStoreOpt.mjs [rule 1]', function() {
+        it('chkReadable call sites are exactly the 7 inventoried ones (chkOptReadable for useCache and autoGenPk, getOptVal opt container, getOpt option container, getOptBol option.returnList and option.autoInsert, procClosed event data, chkDataReadable for the 4 data sites, procPk id, selectByPk pk); url, db, cl and opt itself are in chkStoreOpt.mjs [rule 1]', function() {
             let code = fs.readFileSync(`${dirSrc}/WOrmLevel.mjs`, 'utf8').split('\n').filter((ln) => !/^\s*\/\//.test(ln))
             let sites = code.filter((ln) => /\bchkReadable\(/.test(ln)).map((ln) => ln.trim())
             assert.deepStrictEqual(sites, [
@@ -98,7 +98,6 @@ describe('probe-readable', function() {
                 'if (chkReadable(v) !== \'\') {',
                 'emitError(mode, chkReadable(data) === \'\' ? data : null, msg)',
                 'if (chkReadable(data, { ownKeys: isobj(data), elements: \'first\' }) !== \'\') {',
-                'else if (chkReadable(id) !== \'\') {',
                 'if (chkReadable(pk) !== \'\') {',
             ])
             assert.deepStrictEqual(code.filter((ln) => /\bgetOptBol\(/.test(ln)).map((ln) => ln.trim()), [
@@ -287,7 +286,6 @@ describe('probe-readable', function() {
             { key: 'Proxy whose ownKeys throws', mk: proxyOwnKeysThrows },
             { key: 'Proxy whose getOwnPropertyDescriptor throws', mk: proxyGopdThrows },
             { key: 'Proxy whose getPrototypeOf throws', mk: proxyProtoThrows },
-            { key: 'object whose prototype is a Proxy whose ownKeys throws', mk: protoChainOwnKeysThrows },
             { key: 'one-element array whose [0] getter throws (read by the caller inside try)', mk: arr1Getter },
             { key: 'array Proxy whose length read throws', mk: arrLenThrows },
             { key: 'revoked array Proxy', mk: arrRevoked },
@@ -341,6 +339,26 @@ describe('probe-readable', function() {
                         assert.deepStrictEqual(await wo.selectByPk('seed1'), { id: 'seed1', a: 1 }, 'following call should work (queue not stuck)')
                     })
                 }
+                it('object whose prototype is a Proxy whose ownKeys throws: only the own keys are read, so it is taken as one row [R-OWNDATA-01]', async function() {
+                    let row = () => Object.assign(protoChainOwnKeysThrows(), { id: 'p1', a: 1 })
+                    let wo = mk(`data-proto-${e.fn}`)
+                    let ob = mkObserver(wo)
+                    await wo.insertBulk(seed())
+                    let snapBefore = await snap(wo)
+                    if (e.fn === 'del') {
+                        await wo.insert({ id: 'p1' })
+                    }
+                    let out = await ob.run(() => wo[e.fn](row()))
+                    assert.strict.equal(out.ok, true)
+                    assert.notDeepStrictEqual(out.val, e.early)
+                    assert.deepStrictEqual(out.evs.filter((v) => v.t === 'error'), [])
+                    if (e.fn === 'del') {
+                        assert.deepStrictEqual(await snap(wo), snapBefore)
+                    }
+                    else {
+                        assert.deepStrictEqual(await wo.selectByPk('p1'), { ...row(), id: 'p1', a: 1 })
+                    }
+                })
                 for (let r of readableWrong) {
                     it(`${r.key}: readable but invalid input, early return ${JSON.stringify(e.early)}, no events [rule 3]`, async function() {
                         let out = await ob.run(() => wo[e.fn](r.mk()))
