@@ -116,6 +116,74 @@ describe('unit-jsonrow', function() {
             assert.deepEqual(await wo.select(), [{ id: 'a', v: 1 }])
         })
 
+        it('save更新既有之列: 自有欄位與庫內相同而只有自有toJSON函數之輸出不同者, 仍依其輸出處理', async function() {
+            let own = KINDS['自有toJSON函數之物件']
+            let MSG = 'can not save by data[0] whose toJSON does not keep the id'
+            let boom = () => {
+                throw new Error('tojson-boom')
+            }
+            for (let [f, res, rows] of [
+                [() => ({ id: 'a', v: 999 }), { n: 1, nInserted: 0, nModified: 1, ok: 1 }, [{ id: 'a', v: 999 }]],
+                [() => ({ id: 'other' }), { n: 1, nInserted: 0, nModified: 0, ok: 0, err: MSG }, [{ id: 'a', v: 1 }]],
+                [boom, null, [{ id: 'a', v: 1 }]],
+            ]) {
+                let { wo } = await store.mk()
+                await wo.insert({ id: 'a', v: 1 })
+                if (res === null) {
+                    assert.equal(await rej(wo.save(own(f))), 'tojson-boom')
+                }
+                else {
+                    assert.deepEqual(await wo.save(own(f)), [res])
+                }
+                assert.deepEqual(await wo.select(), rows)
+            }
+        })
+
+        it('save同批同主鍵: 前筆須寫入而無法序列化者, 不論後筆是否取代其欄位, 皆以前筆之原錯誤整批拒絕, 資料庫不變', async function() {
+            let cyc = {}
+            cyc.self = cyc
+            let boom = () => {
+                throw new Error('tojson-boom')
+            }
+            let FIRSTS = {
+                '自有toJSON拋錯': [() => ({ id: 'a', v: 2, toJSON: boom }), /^tojson-boom$/],
+                '原型之toJSON拋錯': [() => KINDS['類別實例'](boom), /^tojson-boom$/, true],
+                '自有toJSON之輸出含BigInt': [() => ({ id: 'a', v: 2, toJSON: () => ({ id: 'a', v: 5n }) }), /BigInt/],
+                '欄位之toJSON拋錯': [() => ({ id: 'a', o: { toJSON: boom } }), /^tojson-boom$/],
+                '循環參照之欄位': [() => ({ id: 'a', o: cyc }), /circular/],
+            }
+            let LATERS = {
+                '取代toJSON與欄位': { id: 'a', v: 3, o: 1, toJSON: null },
+                '另一可序列化之toJSON': { id: 'a', o: 1, toJSON: () => ({ id: 'a', v: 4 }) },
+                '其他欄位': { id: 'a', z: 1 },
+            }
+            for (let existed of [false, true]) {
+                for (let [n1, [mk, msg, bNew]] of Object.entries(FIRSTS)) {
+                    if (existed && bNew) {
+                        continue //更新時不使用原型之toJSON
+                    }
+                    for (let [n2, later] of Object.entries(LATERS)) {
+                        let name = `${existed} ${n1} ${n2}`
+                        let { wo, evs } = await store.mk()
+                        await wo.insert({ id: existed ? 'a' : 'k', v: 1 })
+                        let before = await wo.select()
+                        evs.length = 0
+                        assert.match(await rej(wo.save([{ id: 'b' }, mk(), later])), msg, name)
+                        assert.deepEqual(evs.map((v) => [v[0], v[1], v[2].length]), [['error', 'save', 3]], name)
+                        assert.deepEqual(await wo.select(), before, name)
+                    }
+                }
+            }
+        })
+
+        it('對照: save同批同主鍵, 前筆不須寫入(內容相同)或該筆失敗(主鍵不同)者, 後筆照常處理', async function() {
+            let { wo } = await store.mk()
+            await wo.insert({ id: 'a', v: 1 })
+            let r = await wo.save([{ id: 'a', v: 1 }, { id: 'a', toJSON: () => ({ id: 'other' }) }, { id: 'a', v: 2 }])
+            assert.deepEqual(r.map((v) => [v.nModified, v.ok]), [[0, 1], [0, 0], [1, 1]])
+            assert.deepEqual(await wo.select(), [{ id: 'a', v: 2 }])
+        })
+
         it('save同批同主鍵: 後筆依前筆存入之內容處理, 被拒之前筆不影響後筆', async function() {
             let { wo } = await store.mk()
             let own = KINDS['自有toJSON函數之物件']
@@ -207,6 +275,76 @@ describe('unit-jsonrow', function() {
                 }
             })
         }
+
+        //CELLS, 原型有toJSON之列: [是否更新, 輸出是否含BigInt, 自有欄位是否含BigInt, 存入之v(null為整批拒絕)]
+        //新增時存入toJSON之輸出, 更新時存入以自有欄位合併所得者而不使用原型之toJSON, 故只看實際存入者是否含BigInt
+        let CELLS = [
+            [false, false, false, 'out'],
+            [false, false, true, 'out'],
+            [false, true, false, null],
+            [false, true, true, null],
+            [true, false, false, 'own'],
+            [true, false, true, null],
+            [true, true, false, 'own'],
+            [true, true, true, null],
+        ]
+        for (let [bUpd, bOut, bOwn, want] of CELLS) {
+            it(`save: 原型有toJSON之列, ${bUpd ? '更新' : '新增'}, 輸出${bOut ? '含' : '不含'}BigInt, 自有欄位${bOwn ? '含' : '不含'}BigInt: ${want === null ? '整批拒絕, 後筆取代該欄者亦同' : '存入'}`, async function() {
+                class Row {
+
+                    constructor() {
+                        this.id = 'a'
+                        this.v = bOwn ? 5n : 'own'
+                    }
+
+                    toJSON() {
+                        return { id: 'a', v: bOut ? 5n : 'out' }
+                    }
+
+                }
+                for (let laters of [[], [{ id: 'a', v: 'later' }]]) {
+                    let { wo, evs } = await store.mk()
+                    await wo.insert({ id: bUpd ? 'a' : 'k', v: 0 })
+                    evs.length = 0
+                    let rows = [{ id: 'b' }, new Row(), ...laters]
+                    if (want === null) {
+                        assert.equal(await rej(wo.save(rows)), MSG)
+                        assert.deepEqual(evs.map((v) => [v[0], v[1], v[2].length, v[3]]), [['error', 'save', rows.length, MSG]])
+                        assert.deepEqual(await wo.select(), [{ id: bUpd ? 'a' : 'k', v: 0 }])
+                        continue
+                    }
+                    assert.deepEqual((await wo.save(rows)).map((v) => v.ok), rows.map(() => 1))
+                    assert.deepEqual(await wo.selectByPk('a'), { id: 'a', v: laters.length > 0 ? 'later' : want })
+                }
+            })
+        }
+
+        it('save: 同批有二筆無法序列化者, 回報批次內最先者之錯誤: 更新時自有欄位含BigInt之類別實例, 先於被後筆取代之循環參照', async function() {
+            class Row {
+
+                constructor(v) {
+                    this.id = 'a'
+                    this.v = v
+                }
+
+                toJSON() {
+                    return { id: 'a', v: 'out' }
+                }
+
+            }
+            let cyc = {}
+            cyc.self = cyc
+            let ps = {
+                'BigInt在前': [[new Row(5n), { id: 'c', o: cyc }, { id: 'c', o: 1 }], /BigInt/],
+                '循環參照在前': [[{ id: 'c', o: cyc }, { id: 'c', o: 1 }, new Row(5n)], /circular/],
+            }
+            for (let [name, [rows, msg]] of Object.entries(ps)) {
+                let { wo } = await store.mk()
+                await wo.insert({ id: 'a', v: 0 })
+                assert.match(await rej(wo.save(rows)), msg, name)
+                assert.deepEqual(await wo.select(), [{ id: 'a', v: 0 }], name)
+            }
+        })
 
         it('save: 已判為該筆失敗之列(主鍵不是字串、文字不良構)不寫入, 其BigInt不使整批拒絕, 其餘之列照常存入', async function() {
             let { wo } = await store.mk()

@@ -75,7 +75,7 @@ describe('diaglog: getStoragePaths(paths宣告)', function() {
 describe('diaglog: 單一出口掃描(規則①, D1單一實作)', function() {
 
     //strip, 移除區塊註解與行註解(//前須為行首或空白, 以免誤砍字串內之網址)
-    let strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((ln) => ln.replace(/(^|\s)\/\/.*$/, '$1')).join('\n')
+    let strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').split(/\r?\n/).map((ln) => ln.replace(/(^|\s)\/\/.*$/, '$1')).join('\n')
 
     let files = fs.readdirSync(dirSrc).filter((fn) => fn.endsWith('.mjs') || fn.endsWith('.js'))
 
@@ -83,8 +83,8 @@ describe('diaglog: 單一出口掃描(規則①, D1單一實作)', function() {
     let reOut = [/\bconsole\b/, /\bstdout\b/, /\bstderr\b/, /\bemitWarning\b/, /\brequire\b/, /\bimport\s*\(/]
     let reEnv = [/\bprocess\b/, /\bglobalThis\b/, /\bglobal\b/]
 
-    it('src只有WOrmLevel.mjs、getStoragePaths.mjs、儲存位置設定之檢核chkStoreOpt.mjs與七個列處理函數: 無自寫之getDiag.mjs(遮罩、摘要與出口一律用wsemi之共用實作)', function() {
-        assert.deepStrictEqual(files.sort(), ['WOrmLevel.mjs', 'chkBigInt.mjs', 'chkStoreOpt.mjs', 'cloneRows.mjs', 'copyRows.mjs', 'dropUndefined.mjs', 'getStoragePaths.mjs', 'hasRows.mjs', 'isSameJson.mjs', 'toJsonRow.mjs'])
+    it('src只有WOrmLevel.mjs、getStoragePaths.mjs、儲存位置設定之檢核chkStoreOpt.mjs與九個列處理函數: 無自寫之getDiag.mjs(遮罩、摘要與出口一律用wsemi之共用實作)', function() {
+        assert.deepStrictEqual(files.sort(), ['WOrmLevel.mjs', 'chkBigInt.mjs', 'chkStoreOpt.mjs', 'cloneRows.mjs', 'copyBytes.mjs', 'copyRows.mjs', 'dropUndefined.mjs', 'getStoragePaths.mjs', 'hasRows.mjs', 'hideAccessors.mjs', 'isSameJson.mjs', 'toJsonRow.mjs'])
     })
 
     it('WOrmLevel.mjs之診斷出口來自wsemi/src/getDiag.mjs與getDiagSecrets.mjs, 不另寫等價實作', function() {
@@ -94,8 +94,12 @@ describe('diaglog: 單一出口掃描(規則①, D1單一實作)', function() {
         assert.ok(!/\bfunction\s+(maskText|cpMask|getBriefErr|getSecrets|maskErr|cpDetail|swallow)\b/.test(code))
     })
 
-    it('src不得出現console、stdout、stderr、emitWarning、require、動態import之實際用法(註解不計; 含console?.log、別名與括號存取); process、globalThis、global僅getStoragePaths.mjs得出現且只用於取工作目錄', function() {
+    it('src不得出現console、stdout、stderr、emitWarning、require、動態import之實際用法(註解不計; 含console?.log、別名與括號存取); process、globalThis、global僅getStoragePaths.mjs得出現且只用於取工作目錄, 另hasRows.mjs與hideAccessors.mjs之globalThis只用於以名稱取同名之全域類別', function() {
         let bad = []
+        let classUses = {
+            'hasRows.mjs': ['Object.getOwnPropertyDescriptor(globalThis, name)?.enumerable === false && globalThis[name] === C'],
+            'hideAccessors.mjs': ['globalThis[getViewName.call(v) ?? \'DataView\']'],
+        }
         for (let fn of files) {
             let code = strip(fs.readFileSync(path.join(dirSrc, fn), 'utf8'))
             for (let re of reOut) {
@@ -104,8 +108,9 @@ describe('diaglog: 單一出口掃描(規則①, D1單一實作)', function() {
                 }
             }
             if (fn !== 'getStoragePaths.mjs') {
+                let codeEnv = (classUses[fn] ?? []).reduce((s, use) => s.replace(use, ''), code)
                 for (let re of reEnv) {
-                    if (re.test(code)) {
+                    if (re.test(codeEnv)) {
                         bad.push(`${fn}: ${re}`)
                     }
                 }
@@ -122,7 +127,9 @@ describe('diaglog: 單一出口掃描(規則①, D1單一實作)', function() {
         for (let s of ['console.log(1)', 'console?.log(1)', 'let c = console', 'console["log"](1)', 'process.stdout.write(1)', 'process["stderr"].write(1)', 'process.emitWarning(1)', 'globalThis.console.log(1)', 'global.console.log(1)', 'require(\'util\')', 'import(\'util\')']) {
             assert.ok(res.some((re) => re.test(strip(s))), s)
         }
-        assert.ok(!res.some((re) => re.test(strip('// console.log(1)\n/* process.stdout */ let a = 1'))))
+        for (let eol of ['\n', '\r\n']) {
+            assert.ok(!res.some((re) => re.test(strip(`// console.log(1)${eol}/* process.stdout */ let a = 1`))))
+        }
     })
 
 })

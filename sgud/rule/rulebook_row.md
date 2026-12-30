@@ -17,11 +17,11 @@ R-MERGETYPE-01、R-SAMEJSON-01、R-AUTOINS-01 只涉及 `save`,已套.`select`�
 
 ## 列處理函數
 
-`src/cloneRows.mjs`、`src/hasRows.mjs`、`src/dropUndefined.mjs`(另 `src/chkStoreOpt.mjs`,R-STOREOPT-01)於 w-orm-lowdb、w-orm-level、w-orm-lmdb 檔名與內容相同,`src/isSameJson.mjs` 於 w-orm-lowdb、w-orm-level 相同;改其一須各套件同步.wsemi 尚無等價之函數.
+`src/hasRows.mjs`、`src/copyBytes.mjs`(另 `src/hideAccessors.mjs`、`src/chkStoreOpt.mjs`)於 w-orm 系列各套件逐位元組相同(統一規格 T15);`src/cloneRows.mjs`、`src/dropUndefined.mjs` 於 w-orm-lowdb、w-orm-level、w-orm-lmdb 檔名與內容相同,`src/isSameJson.mjs` 於 w-orm-lowdb、w-orm-level 相同;改其一須各套件同步.wsemi 尚無等價之函數.
 
 | 函數 | 行為 |
 |---|---|
-| `cloneRows(data, origins)` | 陣列逐元素各自深拷貝,其餘整個深拷貝;位元組值以 wsemi `cloneData` 複製,緩衝區已分離者拋錯;給予 `origins` 者記入所走訪之原物件;讀取拋錯者不攔截.寫入入口經 `copyRows` 呼叫(R-OWNDATA-01) |
+| `cloneRows(data, origins)` | 陣列逐元素各自深拷貝,其餘整個深拷貝;位元組值經 `copyBytes` 以 wsemi `cloneData` 複製,內容不能讀取者拋錯;給予 `origins` 者記入所走訪之原物件;讀取拋錯者不攔截.寫入入口經 `copyRows` 呼叫(R-OWNDATA-01) |
 | `hasRows(data)`、`isRow(v)` | 是否有列、是否為一列(R-ROWSHAPE-01);`hasRows` 讀取拋錯者為 `false` |
 | `dropUndefined(value)` | 物件去除值為 `undefined` 之鍵、陣列之 `undefined` 與空位改 `null`、`Map` 去除該項、`Set` 之元素改 `null`,不論深度;不改寫輸入,無異動者回原參照 |
 | `isSameJson(a, b)` | 兩列以 JSON 存入後之內容是否相同,不計鍵序;無法序列化者拋錯 |
@@ -130,10 +130,10 @@ R-MERGETYPE-01、R-SAMEJSON-01、R-AUTOINS-01 只涉及 `save`,已套.`select`�
 **規則句**(編號沿用 w-orm-lmdb 帳本之同名條目;其餘各條屬該套件之儲存格式,本套件不適用)
 
 3. `cloneRows` 複製之 `Buffer`、型別陣列、`DataView`、`ArrayBuffer` 皆為新配置之記憶體,直接使用 `src` 與打包後之 `dist` 相同.
-   - 作法:`Buffer` 由 `cloneRows` 自行複製,不交給 lodash:打包後之 `dist` 內,lodash 依有無 `exports` 與 `module` 判定而以 `buffer.slice()` 複製 `Buffer`,所得與原值共用記憶體;直接使用 `src` 時則不然,故測試須含打包後之條件.
+   - 作法:位元組值由 `src/copyBytes.mjs` 以 wsemi `cloneData` 複製,不交給 lodash:打包後之 `dist` 內,lodash 依有無 `exports` 與 `module` 判定而以 `buffer.slice()` 複製 `Buffer`,所得與原值共用記憶體;直接使用 `src` 時則不然,故測試須含打包後之條件.
    - 可觀察之後果:打包後改前,呼叫後而寫入完成前改動 `Buffer`(例如重複使用同一個 `Buffer`)者,存入改動後之位元組,與同列之陣列欄不一致;現皆存入複製當下者.存入之格式(JSON)不變.
 
-**盤點指令**:`src/cloneRows.mjs` 於三套件以 `sha1sum` 比對,預期相同.
+**盤點指令**:`copyBytes\(` 於 `src/cloneRows.mjs` 1、`src/copyRows.mjs` 1;`src/copyBytes.mjs` 之比對見統一規格 T15.1.
 
 ## R-EVENTRES-01 `change` 事件之 `res` 為複本
 

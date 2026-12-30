@@ -101,9 +101,9 @@ import { chkOpt, getLoc } from './chkStoreOpt.mjs'
  * 4. save同批內id相同者依輸入次序套用，以最後一筆為準；
  * 5. save更新既有之列時，有給之欄以新值整個取代，不分純量、陣列、物件，不往內合併；只要改物件欄之部分鍵者，先讀出再整欄寫回；存入後之內容與庫內相同者不寫入，nModified為0；
  * 6. 是否為陣列只看Array.isArray；帶自訂型別標籤(Symbol.toStringTag)而有欄位之物件為一列，只存入其自有欄位；
- * 7. insert、insertBulk、save之整批中有不是物件之元素(null、數字、字串、陣列、函數、Date與Map等內建型別)者，先於任何讀取與寫入整批reject，訊息為invalid data[<索引>]: must be an object，不隨autoGenPk改變；del之此類元素為該筆ok為0；
+ * 7. insert、insertBulk、save之整批中有不是物件之元素(null、數字、字串、陣列、函數，及Date、Map、Blob、URL等內建型別與其子類別之實例，不論有無欄位)者，先於任何讀取與寫入整批reject，訊息為invalid data[<索引>]: must be an object，不隨autoGenPk改變；del之此類元素為該筆ok為0；
  * 8. 只存入自有可列舉之欄位，繼承而來之存取器不讀取；複本(含error與change事件之data)上，繼承之可列舉存取器與名為id、toJSON之存取器讀得undefined或其上層之資料屬性；
- * 9. insert、insertBulk、save之資料含JSON不能存入之BigInt者，不論是否需要寫入，一律整批reject；緩衝區已分離之位元組值視為不可讀而整批reject；
+ * 9. insert、insertBulk、save之資料含JSON不能存入之BigInt者，不論是否需要寫入，一律整批reject(save中已判為該筆失敗者不計；帶toJSON之列依實際存入者判定：新增時為其輸出，save更新既有之列時為其自有欄位；同批之後筆以同一主鍵取代者亦同)；內容不能讀取之位元組值(緩衝區已分離，或縮小至容不下該值)視為不可讀而整批reject；
  * 10. 帶toJSON函數之列存入其輸出，該輸出須保有同一id，否則拒絕，訊息為can not <入口> by data[k] whose toJSON does not keep the id；insert與insertBulk整批reject，save該筆ok為0並附err。
  *
  * 輸入之複製時點(w-orm系列規則，帳本R-ORMSTR-01規則5)：insert、insertBulk、save、del之data與option，以及select、delAll之find，皆於呼叫當下(回傳Promise之前)讀取並複製，
@@ -115,7 +115,7 @@ import { chkOpt, getLoc } from './chkStoreOpt.mjs'
  * 不含拋出者之原訊息與值，亦不轉出呼叫端物件(存取器、Proxy陷阱、巢狀值)拋出之文字；可讀而型別不符者行為不變(輸入無效早退、查無數據、選項採忽略；opt本身與opt.url、opt.db、opt.cl則拒絕，見上述決定儲存位置之設定)。名稱依拒絕之處：
  * 1. 選項容器本身不可讀(opt或option為已撤銷之Proxy、get陷阱或Symbol.toStringTag拋錯者，讀其成員即拋錯)：invalid opt(建構)、invalid option(insert與save之option)；
  * 2. 容器可讀而其成員之讀取拋錯(拋錯之存取器，或僅對該鍵拋錯之get陷阱)：invalid opt.<名>(建構)、invalid option.returnList、invalid option.autoInsert；opt.<名>、option.returnList與option.autoInsert之值本身不可讀者名稱同；
- * 3. 資料不可讀(含複製階段之巢狀不可讀值：資料內之id、列之成員、陣列其後之元素、各欄為已撤銷之Proxy或拋錯之存取器、原型為null之Date、緩衝區已分離之位元組值、過深之巢狀等；
+ * 3. 資料不可讀(含複製階段之巢狀不可讀值：資料內之id、列之成員、陣列其後之元素、各欄為已撤銷之Proxy或拋錯之存取器、原型為null之Date、內容不能讀取之位元組值、過深之巢狀等；
  *    複製與良構檢核讀取複本時拋錯者不分頂層與巢狀一律同詞彙)：invalid data；
  * 4. selectByPk之pk不可讀：invalid pk(可讀而非字串者回null)。
  * 入口階段之拒絕(上列1~3)，error事件之data為null；opt.logDetail與opt.funLog由wsemi之getDiag處置(診斷出口永不失敗，不經上述)。
@@ -260,7 +260,7 @@ function WOrmLevel(opt = {}) {
         return def
     }
 
-    //copyData, 複製呼叫端給的data, 回傳各列之陣列(見copyRows, 帳本R-ROWUNIT-01、R-OWNDATA-01; A3): 複製階段拋錯者(巢狀不可讀值如已撤銷之Proxy或拋錯之存取器、陷阱拋錯、原型為null之Date、緩衝區已分離之位元組值、過深之巢狀等)
+    //copyData, 複製呼叫端給的data, 回傳各列之陣列(見copyRows, 帳本R-ROWUNIT-01、R-OWNDATA-01; A3): 複製階段拋錯者(巢狀不可讀值如已撤銷之Proxy或拋錯之存取器、陷阱拋錯、原型為null之Date、內容不能讀取之位元組值、過深之巢狀等)
     //一律轉固定詞彙invalid data: must be a readable value, 走與頂層不可讀相同之通道(複製處之catch不分辨頂層與巢狀、亦不轉出拋出者之文字)
     let copyData = (data) => {
         try {

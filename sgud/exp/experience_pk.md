@@ -1,0 +1,60 @@
+# 累積經驗:主鍵與可讀性
+
+本檔為 `experience.md` 之分冊(2026-12-30 起,只搬移),總說明與索引見該檔.內文之「本檔」「上節」「下表」等為拆分前之說法,所引之條號與節依索引找到所在之檔.
+
+## 第 66 項批 1c run02:主鍵存在性對照表改 Map(R-PKMAP-01)(2026-10-21)
+
+- **上節「範圍外觀察(未修)」已修**: `getKpValues` 回 `Map`,`insert`/`insertBulk`/`save`/`del` 以 `has`/`get`/`set`/`delete` 存取;`haskey` 之 import 隨之移除(level 無其他用處)。比照 w-orm-lmdb「判斷成員勿用 `in`」之經驗(2026-10-12)。
+- **盤點以「對照表之所有讀寫站點」為單位**(`haskey`、`get(kp, …)`、`kp[id] =`、`delete kp[id]`),不只找 `haskey`;`kp['__proto__'] = v` 並非建立自有屬性而是改寫 `kp` 之原型,故以 `__proto__` 為主鍵之列其欄位名會被誤認為他筆之主鍵。level 實測(修前): 同批 `save([{id:'__proto__',name:'y'},{id:'name',q:1}])` 讀回 `{"0":"y","id":"name","q":1}`(第二筆以第一筆之 `name` 字串為現值,`merge({}, 'y', …)` 把字串展開為索引鍵),屬資料損毀;`del` 對不存在之 12 個成員名回 `nDeleted:1`(實未刪)。
+- **測試**: `test/unit-protokey.test.mjs`(242 案,約 57 秒);lowdb 之同名檔由 `tmp/gen-lowdb-protokey.mjs` 自本檔產生(標記行 `//=== 以下兩套件相同 ===` 以下為共用主體)。修前紅以動工前之 src 副本(`tmp/pre/src/WOrmLevel.mjs`)搭最終測試於 `tmp/pre` 執行(143 紅/99 綠;對照組 0 紅)。變異 `tmp/mutate-protokey.mjs <repo根> WOrmLevel.mjs`(8 項全紅;`saveCore` 之 `kp.get` 改回物件為等價變異:僅於 `kp.has` 為真後讀取)。變異輔助須以**賦值語意**重建一般物件(`o[a] = b`)才與修前行為同義,`Object.fromEntries` 不重現 `__proto__` 改寫原型之特性。
+- **作業事故(已清除)**: 以 `for p in "路徑:檔名"` 之 `${p%%:*}` 拆分時被磁碟機代號 `C:` 之冒號截斷,於 lmdb 工作目錄誤建空資料夾 `./C/tmp/pre/{src,test}`(無檔案),已即時 `rmdir` 清除並回驗;含磁碟機代號之路徑勿以冒號作分隔符。
+
+## olv492i:wsemi 1.9.69 判斷函數回布林後之可讀性探針(R-PROBE-01)(2026-11-19)
+
+- **盤點「防線依賴判斷函數拋錯」之站點,以「舊版對新版之站點 × 敵意值矩陣」為準,不靠讀碼推測**: 以 `npm pack wsemi@<舊版>`(registry 指向 Verdaccio)解到 `./tmp/<名>/oldrun/node_modules/wsemi`,把 HEAD 之 `src` 複製到 `oldrun/src`(解析時向上找得到本庫 `node_modules`,故 `level`、`lodash-es` 等不必重裝),同一支矩陣腳本對「舊 wsemi＋HEAD」「新 wsemi＋HEAD」「新 wsemi＋修正」各跑一次後逐格比對:前兩者之差異格即站點全集(160 格中 56 格),第一與第三者之差異格即修正之殘餘(9 格,見帳本已知邊界).不在矩陣內之站點(複本、DB 讀出值、`find`、拋出值之 `message`)修前修後皆同,可據以判「不適用」.
+- **探針範圍對齊「舊判斷函數實際讀了什麼」,不只「標籤＋ownKeys」**: 舊 `iseobj` 之 `for...in` 沿**原型鏈**每一層列鍵、對各**字串鍵**讀 `getOwnPropertyDescriptor`(不處理 Symbol 鍵),舊 `isearr` 於 `length === 1` 時讀 `[0]`;只探標籤＋第一層 ownKeys 會漏掉「只在描述子陷阱拋錯」或「敵意 Proxy 在原型鏈上」者(獨立複審以原型為 `ownKeys` 拋錯之 Proxy 實測 8 格,修前 reject、探針不全則修後早退 `n:0`),對 Symbol 鍵讀描述子則過嚴(僅 Symbol 鍵之 Proxy 修前早退、探針會拒收).純量站點(`isstr` 系)舊讀法只有標籤,探針用 `probeTag` 即可;容器探針不對 Date、Map、Buffer 等列鍵(舊 `iseobj` 因標籤不符早已為假,列鍵會對大型二進位配置與長度同量之鍵).
+- **探針放在判斷函數回 `false` 之分支內(分辨 `false` 之原因),不放在判斷之前**: 先探針會讓有效輸入多讀一次(單元素陣列多執行一次 `[0]` 存取器、大物件多走一遍鍵),且探針成功後判斷函數之讀取若在第 2 次才拋錯,拋錯被判斷函數吞掉而靜默早退(獨立複審以「第 2 次讀取拋錯」之計數物件重現).改為「判斷為假 → 探針」後,有效輸入之讀取次數與修前相同(測試以 `isearr + cloneDeep` 之次數為基準釘住),代價為「只在第 1 次讀取拋錯」之有狀態物件(規則 4 已知邊界).
+- **`cloneDeep` 複本不等於「呼叫端已隔離」**: 複本保留原型,類別實例原型上之存取器 `id` 於複本上仍會執行呼叫端之程式,`get(v,'id')` 讀到之值可為不可讀者;`procPk` 之 `isestr(get(v,'id'))` 因此不能一概列「內部值」不探針(獨立複審發現,矩陣②之 18 格:修前 reject 為拋出者原訊息,未探針則 reject 但訊息被改為 `Cannot set property id of #<P> which has only a getter` 或固定詞彙,`save` 於有 setter 時甚至變為逐筆 `ok:0`).盤點「複本/內部值」之不適用時,要以含原型存取器之類別實例實測,不只讀碼.
+- **舊 `isbol` 為 lodash `isBoolean`,另讀 `has` 陷阱**: 與 `isstr`(`Object.prototype.toString.call`)之讀集不同;1.9.69 之 `isbol` 改 `typeof` 後不再讀.僅 `has` 陷阱拋錯之 Proxy 作 `returnList`/`useCache`/`autoGenPk` 之差異屬非語意所需之偶然讀法,列已知邊界並以測試釘住,不為它擴大探針(否則容器站點會多拒收修前接受之輸入).
+- **探針拋原錯誤、不包裝**〔2026-11-20 已被取代: 改用 wsemi `chkReadable`、訊息改固定詞彙,見下節 oro557b〕: R-WRITE-ERR-01 規則 2 與既有測試皆要求訊息為拋出者之原訊息(`ownKeys-boom` 等),故探針不回 `{ ok, msg }`、不加前綴,站點於 `try` 內直呼即走原 `catch`;建構層則同步拋出(同修前).
+- **變異會汙染 cwd**: 移除 `opt.url` 探針之變異使建構落到預設位址 `./_db`(相對 cwd,與 `unit-basic` 共用),跑完於 repo 根留下 `_db/worm/c`;跑完須查 `ls -d _db*` 並清除自己建立者(`.gitignore` 含 `_db*`,不會被 git 看見).`unit-probe-readable` 之 `opt.url` 可讀而型別不符之對照因此不測(預設位址與他檔共用).
+- **wsemi 1.9.69 之包裝物件語意變更不屬探針可補**: `isstr`/`isbol` 改 `typeof` 後 `new String`、`new Boolean`、`new Number` 不再被認,本庫之 `opt.url` 等、`option.returnList`、`id`、單元素陣列內之空包裝物件行為隨之改變(帳本 R-PROBE-01 已知邊界③,矩陣②之 15 格);這些值可讀,探針分辨不了,也不該為此自寫判定(依自有套件使用界線),列待裁示.
+- **既有測試之「src 檔案清單」釘住**〔2026-11-20: 探針檔已刪,清單改回兩個檔〕: `unit-diaglog` 之單一出口掃描以 `deepStrictEqual` 釘住 `src` 只有兩個檔,新增 `src` 內部模組會使其轉紅(全套才現形,單檔跑不到);其意旨是「無自寫 `getDiag.mjs`」,改清單時一併確認其餘掃描案(不得出現 `console`、`process` 等)已涵蓋新檔,並於帳本與報告註明.另該檔之 `throw` 站點全集以計數釘住(`mkOwnErr` 12、`new Error` 3、`diag.err` 2、`throw` 共 17),新增任何 `throw` 站點須同步改計數與註解.
+- **作業**: 單檔 `unit-write-pre-error` 約 7 秒、與新檔合跑約 15 秒;變異 25 項＋基準＋HEAD 約 8 分鐘(腳本整支包在單一 `quiet-run --lock` 內,逐項於 `tmp/<名>/mut/<id>/` 複製 `src`＋`test` 後單項改動,跑完刪副本;`opt.url` 探針被移除之變異會在 repo 根建 `_db/`,跑完清掉);git-bash 傳 Windows 路徑給 node 時反斜線被吃掉(`decision-log.mjs` 之任務資料夾用正斜線).
+
+## oro557b:主鍵「給了而非字串」與 wsemi `chkReadable`(R-PKGIVEN-01、R-PROBE-01)(2026-11-20)
+
+- **「未帶」之判定不得借語意會隨 wsemi 版本改變之判斷函數**: 原 `procPk` 以 `!isestr(id)` 當「未帶」,wsemi 1.9.69 後 `String` 包裝物件(及任何非字串)被靜默換成新主鍵寫入,且測試全綠(舊測試以 `id: 12345` 斷言「被補主鍵」,反而把錯行為當規格,見 `unit-wellformed`).改為以 `=== undefined/null/''` 判未帶,其餘交 `chkPk`(`chkOrmStr`)判給了之值;改規則前先 Grep 測試中「該輸入形狀被當成正常」之案(全套才現形).
+- **修前修後以「入口 × 輸入」逐格矩陣核對,比單看新測試紅綠可靠**: `tmp/oro557b/probe.mjs <label> <src>` 對同一組格(320 格)輸出 JSON,`diff.mjs` 逐格比對修前後;腳本先 `process.chdir` 至暫存夾,使 `opt.url` 為非字串時落到之預設位址 `./_db` 在暫存夾內(不汙染 repo 根),且每格前重置 `./_db`(否則同一預設位址使後格因「主鍵已存在」假失敗).
+- **失敗通道不隨 `autoGenPk` 改變是規則,不是巧合**: 同一組「給了而非字串」之 id,`autoGenPk` 為 true 與 false 之訊息與通道須同;`save` 於 `autoGenPk:false` 原把它整批 reject(與未帶同形),現改逐筆 `ok:0`——這是不相容變更,README、帳本與 JSDoc 皆列.未帶與給了並存於同批且 `autoGenPk:false` 時 `procPk` 先報未帶(已知邊界,兩者皆整批 reject).
+- **`chkReadable` 不呼叫存取器 → 單元素陣列 `[0]` 存取器須由呼叫端自讀**: `isearr` 唯一依賴元素值之情形,存取器拋錯回 `false`,`chkReadable(data, { elements: 'first' })` 回 `''`(視為可讀),若不自讀則該輸入由 reject 退回早退 `n:0`(靜默).自讀只放判斷函數回 `false` 之分支內,有效輸入之讀取次數不變(`unit-probe-readable`〈valid data is not probed〉);變異「不自讀」紅 4.
+- **wsemi 對照表之「超集」是真的,照抄會多出行為**(獨立複審指出): `{ ownKeys: true }` 對任何標籤皆讀自有鍵,故「陣列 Proxy 而 `ownKeys` 陷阱拋錯,且 `isearr` 為假(空陣列)」者由輸入無效早退改為 reject,且大型 Buffer/TypedArray 之無效輸入會配置與長度同量之鍵.改為 `ownKeys: isobj(data)`(僅標籤為 `[object Object]` 者,同 `iseobj` 之 `for...in` 實際讀鍵之範圍,也同本地探針時之範圍),以「空陣列 Proxy 之 `ownKeys` 陷阱呼叫次數為 0」與「有效物件 Proxy 之呼叫次數同 `iseobj + cloneDeep`」之計數案釘住(變異 R2-13 紅 9).照對照表換探針時,先比對新舊探針之讀取範圍差,不照單全收超集.
+- **經原型存取器讀出之 `id` 之訊息名稱**: 讀取即拋錯之值依共同規則二為 `invalid data[<k>].id: must be a readable value`(原失敗通道,`save` 亦整批 reject);而可讀而非字串者依規則一為 `invalid id: not a string`.兩條規則對「讀取即拋錯之 id」之措辭有重疊,本庫以「標籤不可讀 → 規則二;其餘 → 規則一」切分,報告列待裁示.
+- **作業**: 修前紅不必 `git stash`/`checkout`: 開工前 `cp -r src tmp/<名>/src-head`,修前紅時建 `tmp/<名>/head/<套件名>/{src,test}`(HEAD 之 `src` 搭最終 `test`),`quiet-run --cwd` 指向它(目錄名取套件名使測試鎖之套件身分不變),`node_modules` 靠向上解析找得到 repo 之 `node_modules`(`./tmp` 在 repo 內),不需連接點.變異腳本(`tmp/oro557b/mutate.mjs`,21 項 + 2 組基準)整支包在 `quiet-run --lock` 內約 5 分鐘.首輪 6 檔合跑 8 分 23 秒(`unit-wellformed` 為大宗),單跑 `unit-pk-given`(379 案)8 秒.
+
+## oro557b2:全族對齊口徑 A1~A6(R-ALIGN-01)(2026-11-20)
+
+- **容器與成員之辨法**: 讀 `option`/`opt` 之成員拋錯時,於 `catch` 內以 `chkReadable(容器)` 分辨——容器標籤不可讀(已撤銷之 Proxy、`get` 陷阱對任何鍵含 `Symbol.toStringTag` 皆拋)為 `invalid option`(建構 `invalid opt`);容器可讀(僅對該鍵拋錯之 `get` 陷阱、拋錯之自有存取器)為 `invalid option.<鍵>`.`chkReadable` 不呼叫存取器,故成員拋錯只能靠「讀取拋錯 → 事後問容器」.標籤拋錯而成員皆讀得到者(`Symbol.toStringTag` 拋錯但成員正常之 Proxy)照常運作,不是 A1.
+- **複製處不分辨頂層與巢狀,一律 catch 全轉**: `cloneDeep` 之拋錯(巢狀已撤銷 Proxy、陷阱拋錯、拋錯之存取器、原型為 null 之 Date、50000 層之 stack overflow)一律 `invalid data: must be a readable value`——單一 `copyData` 包裝,4 個寫入入口各一呼叫(測試以逐入口變異把其中一處改回 `cloneDeep` 逐一轉紅).連原本釘住「reject 為拋出者本身」之 `thrownValues`(8 種拋出值型別)亦改為固定詞彙,拋出者之型別與文字皆不外洩.
+- **複本之後仍會執行呼叫端程式**: `cloneDeep` 複本保留原型,原型上之存取器於複製之後仍被執行,讀取點遠不止 `get(v,'id')`: `v.toJSON`(`chkDataDate` 之 `isDateNode`)、繼承可列舉存取器(`chkOrmData`、`save` 之 `merge({}, v)`)、補主鍵之 `v.id =`(setter).以 `guardRead(fn)` 包這些站點(本套件自身之 `own` 錯誤原樣通過,其餘轉固定詞彙),並以探針枚舉(複本之後讀取點 × 存取器種類)確認無遺漏;`getKpValues`/`kp.has(v.id)` 對有狀態之存取器(第 N 次讀才拋錯)之重複讀取不補(已知邊界).
+- **error 事件之 `data` 為 `null` 之判準**: 以「不把不可讀之值或含其之複本交給訂閱函數」為準,故入口階段(option/data 讀取、複製、`procPk` 之 id 讀取/指派、複本內存取器)之拒絕皆 `null`(`mkInErr` 登記於 `inErrs`,各 Core 之 `catch` 見之即 `data = null`),入口之後之拒絕(Date 範圍、`without valid id`、`not a string`、主鍵衝突)資料可讀,仍交複本.`procClosed` 先於一切,原交呼叫端原值: 只在型別標籤不可讀(`chkReadable` 只讀標籤、不拋錯)時改 `null`,可讀者行為不變.
+- **斷言 `null` 不可用 `assert.equal(x, null)`**: 失敗時 `x` 可能是已撤銷之 Proxy,`equal` 之失敗訊息 `inspect` 它,mocha 之失敗序列化(平行模式為 structured clone)拋錯,**整個 mocha 行程無摘要即異常結束(離開碼 0)或掛起**(修前紅之首輪即因此掛滿 10 分鐘).改用 `assert.ok(x === null, 訊息)`;含敵意值之斷言訊息皆不得內插該值.`quiet-run` 對「離開碼 0 但無 passing 摘要行」會警告,據此發現.
+- **修前紅之執行**: 修前 `src` 搭最終測試,掛起/崩潰之測試比真正失敗更耗時;`--timeout 20000`(非 180000)可使掛起者快速失敗;以 `--parallel` 跑(約 15 秒;`--no-parallel` 7 檔約 9 分).
+- **改規則後全套才現形之測試: 以「使用端存取器拋錯」當外來值注入點者**: `api-diagwire`(R-DIAG-01 之遮罩接線)原以資料欄位之存取器拋出含憑證之值,當作「外來值經 `outErr` 遮罩」之注入點;A3 後複製階段之拋錯轉固定詞彙,該注入點不再通到 `outErr`,15 案轉紅(單跑相關 6 檔看不到,全套才現形,同 oro557b 之 `id: 12345` 形狀).處置: 外來值之注入改用後端接縫(`withBackend('getMany', () => 拋出值, …)`,測試本即以此測後端錯誤),原「存取器拋出」案改驗新契約(固定詞彙、拋出者之值與憑證皆不外洩);`mkCounted` 逐筆案改為「固定詞彙或已遮罩」二者之一並要求各通道至少一例(非空轉).改拋錯處理前,先 Grep 測試中以「存取器/Proxy 拋錯」為注入手段者(`getter`、`mkBadData`、`throw` 於 `get()`),估計其被影響之範圍.
+- **變異排除原始碼文字鎖定之測試**: 變異腳本以 `--grep 'single owner|source: the copy and read sites' --invert` 排除只讀 `src` 文字之案(呼叫行全集、`copyData(data)` 計 4 等),使「轉紅」確為行為斷言所致,而非計數案偵測到文字被改.
+
+## olv569:主鍵只認自有可列舉之資料屬性(R-PKOWN-01)(2026-11-20)
+
+- **缺陷之形狀(1.0.69 實測 98 格,入口 × 列形態 × 有無同值列 × `autoGenPk`)**: `cloneDeep` 保留原型,`procPk` 以 `get(v,'id')` 讀得繼承值而判已帶,level 之 `valueEncoding: 'json'` 只存自有可列舉屬性,故**以繼承值為鍵、值不含 `id` 欄**寫入(主鍵遺失);庫內有同值列時 `insert` 跳過、`insertBulk` 整批 reject、`save` 覆寫、`del` 刪除.只靠 `select()` 看不到「鍵」,驗證須關閉實例後直讀 `Level`(鍵與 `id` 欄是否相等),這才抓得到「鍵對、值無 id」之形狀.
+- **改規則會吃掉「把繼承值當正常」之既有測試,全套才現形**: 原型存取器 `id`(類別 `get id()`)在 `unit-pk-given`(回傳字串者以之為鍵、回傳 5/包裝物件者拒為 `not a string`)、`unit-probe-readable`(回傳已撤銷 Proxy 者拒為 `invalid data`)、`unit-align-readable`(補主鍵 setter 拋錯)、`api-diagwire`(以原型存取器之第 N 次讀取拋錯作逐筆遮罩之注入點)皆被當成「主鍵來源」;新規則下它是未帶,其回傳值不探測、補主鍵不執行 setter,50+2 案轉紅.改規則前先 Grep 測試之 `get id()`/`Object.create({ id` 形狀;改寫時各案改釘新契約(補新主鍵／依未帶 reject),不是刪案.
+- **「取值」與「查描述子」之次序以讀取次數釘住,不以結果釘住**: 條件寫成 `id === undefined || … || !isOwnPk(v)`,而 `id = get(v,'id')` 在其前: 若改成「先查描述子、繼承者不取值」,結果全同(未帶即補),唯一可見之差是繼承存取器 `id` 之 getter 讀取次數(1→0)與存取器拋錯是否仍轉固定詞彙——故測試釘「繼承存取器 getter 讀 1 次(`del` 為 2 次,既有)」與既有 A2「id getter throws」,變異 M02 由此殺死.
+- **`[null]`/`[undefined]` 不進 `procPk`**: 陣列元素為 `null` 之輸入為輸入無效之早退(`n:0`/`[]`);非物件之列只有字串、數字等會進 `procPk`(補主鍵之賦值拋原生 `TypeError`,既有行為),故 `setPk` 對非物件維持賦值,不用 `defineProperty`(其錯誤訊息會變為 `Object.defineProperty called on non-object`,測試以訊息釘住).
+- **逐筆遮罩通道之刺激消失**: `save` 逐筆路徑原只有「原型存取器 `id` 於複本之後第 N 次讀取拋出外來值」能觸發 `outMsg` 遮罩;`id` 成自有屬性後該刺激不存在(`unit-save` 本即註明逐筆失敗路徑不可達),`outMsg` 站僅餘原始碼鎖定.改寫 `api-diagwire` 時如實降級並列入帳本已知限制,不以人工造出之刺激(如污染 `Object.prototype`)掩蓋.
+- **作業**: 修前紅以 `git archive HEAD src | tar -x -C tmp/<名>/old` 解出修前 `src`,複製最終測試與 `test/lib` 到 `tmp/<名>/old/test/`,`npx mocha` 直接指向該路徑(`node_modules` 靠向上解析找得到 repo 之 `node_modules`,不需連接點);變異腳本(`tmp/<名>/mutate.mjs`,每項於副本單項改動後跑 2 個相關檔)**整支包在單一 `quiet-run --lock` 內**(`MUT_DIRECT=1` 時逐項直接 `node node_modules/mocha/bin/mocha.js`,不再各自取鎖): 他套件測試把 CPU 占滿時,每個 `--lock` 要等閘門至多 15 分鐘,逐項各自取鎖 16 項會拖數小時;包進單一鎖後 16 項＋全套共 23 分(變異 13.6 分、全套 8.9 分).**改了測試或 `src` 後須砍掉並重跑進行中之變異**(副本於各項開始時才複製,中途改檔使結果混了兩個版本);砍自己起之行程用 `taskkill /F /T /PID`,殘留鎖會於下次取鎖時自動回收.變異替換字串須與 `src` 文字逐字唯一相符(改 `src` 後先驗 `PATCH-FAIL` 為 0);腳本內陣列順序即執行順序(新增項插在中間時其結果行會早於舊序號出現).
+
+## olv492k:wsemi 1.9.79 `chkReadable` 之 `ownKeys` 一併讀 Symbol 鍵描述子(R-PROBE-01 規則 3,第 492 項批 10 下游連動)(2026-11-26)
+
+- **現象**: 全庫連動跟跑 5 案紅,皆為 `unit-probe-readable` 之「僅 Symbol 鍵而 `getOwnPropertyDescriptor` 陷阱拋錯之 Proxy」對照案(4 入口 + 單獨 `insert` 案)仍斷言舊行為(可讀、輸入無效早退、無事件).wsemi 1.9.79 起 `chkReadable` 於 `ownKeys` 為 true 時對該值回 `keys are unreadable`(探針腳本實測:只讀標籤回 `""`,`ownKeys` 為 true 時回 `keys are unreadable`),而 `iseobj` 之 `for...in` 仍不讀 Symbol 鍵、回 `false`,故落在 `chkDataReadable` 之不可讀分支.
+- **先實跑再改斷言**: 改測試前以 `./tmp/` 腳本對 4 入口實跑,4 入口一致 reject `invalid data: must be a readable value`、`error` 事件恰一次且先於 reject、事件 `data` 為 `null`、無 `change`、資料庫不變、其後 `selectByPk` 照常——合於規則 1、2,故只改測試與帳本,`src/` 不動;入口若不一致才是需裁示之缺口.
+- **對照案之保留**: 不直接刪該案,而把它搬到「不可讀」敵意值表,並於原位置改放同形而陷阱透明之 `symbolOnlyReadable`(描述子可讀,仍為輸入無效早退),使「僅 Symbol 鍵」之可讀/不可讀兩側皆有案,變異(把 `readKeys` 退回只讀字串鍵描述子)只殺不可讀側 4 案而不誤殺可讀側.
+- **作業**: 變異於 `./tmp/` 鏡像根(`robocopy /E` 複製 `node_modules`、`src`、`test`;以 `/XJ` 與不加 `/XJ` 之檔案數相同驗無目錄連結)內單項改 `wsemi/src/chkReadable.mjs`,改前之測試檔以 `git archive HEAD` 解出後放進鏡像根之 `test/`;同一鏡像根以 `cp` 換入原版/變異版 `chkReadable.mjs`,四種組合(新測試×變異、舊測試×變異、舊測試×1.9.79、新測試×1.9.79)各跑單檔即可,不需全套.`quiet-run --cwd <鏡像根>` 之 log 預設仍落呼叫端之 `./tmp/quiet-run/`.

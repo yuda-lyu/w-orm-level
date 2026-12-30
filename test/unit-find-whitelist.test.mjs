@@ -802,10 +802,31 @@ describe('find-whitelist', function() {
         class SubDate extends Date {}
         let forms = [
             { name: 'subclass instance', mk: (ms) => new SubDate(ms) },
-            { name: 'own toISOString returning an in-range string', mk: (ms) => { let d = D(ms); d.toISOString = () => '2020-01-01T00:00:00.000Z'; return d } },
-            { name: 'own getTime returning an in-range value', mk: (ms) => { let d = D(ms); d.getTime = () => 0; return d } },
+            {
+                name: 'own toISOString returning an in-range string',
+                mk: (ms) => {
+                    let d = D(ms)
+                    d.toISOString = () => '2020-01-01T00:00:00.000Z'
+                    return d
+                },
+            },
+            {
+                name: 'own getTime returning an in-range value',
+                mk: (ms) => {
+                    let d = D(ms)
+                    d.getTime = () => 0
+                    return d
+                },
+            },
             { name: 'Date of another realm', mk: (ms) => vm.runInNewContext(`new Date(${ms})`) },
-            { name: 'own Symbol.toStringTag', mk: (ms) => { let d = D(ms); d[Symbol.toStringTag] = 'X'; return d } },
+            {
+                name: 'own Symbol.toStringTag',
+                mk: (ms) => {
+                    let d = D(ms)
+                    d[Symbol.toStringTag] = 'X'
+                    return d
+                },
+            },
         ]
         for (let form of forms) {
             it(`should reject out-of-range Date given as ${form.name}`, async function() {

@@ -6,15 +6,20 @@
 
 ## 共用之檔
 
-`src/hasRows.mjs`、`src/copyRows.mjs`、`src/cloneRows.mjs`、`src/dropUndefined.mjs`,及測試 `unit-eventsend`、`unit-rowshape`、`unit-copyrows`、`unit-rowfuncs`、`unit-interfere`、`test/tools/eventSendScenario.mjs`、`test/tools/randOps.mjs` 於三套件逐字相同,改其一須同步另二者並以 `sha1sum` 核對;`test/tools/mkStore.mjs` 為各套件之建構接線,內容不同.`src/chkBigInt.mjs`、`src/toJsonRow.mjs` 與測試 `unit-jsonrow` 於 w-orm-lowdb、w-orm-level 逐字相同(w-orm-lmdb 不以 JSON 存值,不用).
+`src/hasRows.mjs`、`src/copyBytes.mjs`、`src/hideAccessors.mjs`、`src/chkStoreOpt.mjs` 與其測試(`unit-hasrows`、`unit-copybytes`、`unit-hideaccessors`、`unit-chkstoreopt`、`test/tools/storeOptCases.mjs`)於 w-orm 系列各套件須逐位元組相同,清單與比對指令見統一規格 T15.1,行為見 T15.2～T15.5;檔內只引用統一規格之條號.
+
+`src/copyRows.mjs`、`src/cloneRows.mjs`、`src/dropUndefined.mjs`,及測試 `unit-eventsend`、`unit-rowshape`、`unit-copyrows`、`unit-rowfuncs`、`unit-interfere`、`test/tools/eventSendScenario.mjs`、`test/tools/randOps.mjs` 於三套件逐字相同,改其一須同步另二者並以 `sha1sum` 核對;`test/tools/mkStore.mjs` 為各套件之建構接線,內容不同.`src/chkBigInt.mjs`、`src/toJsonRow.mjs` 與測試 `unit-jsonrow` 於 w-orm-lowdb、w-orm-level 逐字相同(w-orm-lmdb 不以 JSON 存值,不用).
 
 | 函數 | 行為 |
 |---|---|
-| `isRow(v)` | 是否為一列:一般物件、類別實例、無原型物件;是否為陣列只看 `Array.isArray`;內建型別(`Date`、`Map`、`Set`、`RegExp`、`Error`、包裝物件、位元組值、`Promise` 等)以內部槽判定而不是列;自訂 `Symbol.toStringTag` 之物件須有自有可列舉字串鍵 |
+| `isRow(v)` | 是否為一列:一般物件、類別實例、無原型物件;是否為陣列只看 `Array.isArray`;內建型別(見 `isBuiltin`)不論有無欄位皆不是列;有自有可列舉字串鍵者不讀其標籤,沒有者須標籤為 `[object Object]` |
+| `isBuiltin(v)` | 是否為內建型別之物件或其子類別之實例:先看內部槽(`Date`、`Map`、`Set`、`RegExp`、`Error`、包裝物件、位元組值、`Promise`、`arguments` 等),再看原型鏈上有無內建類別之原型(`Blob`、`File`、`URL` 等,不逐一列名);`EventTarget` 不計 |
 | `hasRows(data)` | 是否有列(R-EMPTYROW-01);不可讀者回 `false`,由其後之可讀性檢核分辨 |
-| `copyRows(data)` | 逐列各自複製,一律回傳陣列;遮蔽繼承之存取器;他領域之內建值改為本領域之原型 |
+| `copyRows(data)` | 逐列各自複製(`cloneRows`)後遮蔽(`hideAccessors`),一律回傳陣列;不是一列之元素不複製、不讀取其成員,原樣留在批次內,惟位元組值照常複製 |
+| `hideAccessors(rows, opt)` | 就地遮蔽複本各層繼承之存取器;原型鏈上有 `Proxy` 者與他領域之內建值改為本領域同類之原型(R-OWNDATA-01) |
+| `copyBytes(v)`、`isUnreadable(v)` | 位元組值複製為獨立之一份,內容不能讀取者拋錯;是否不能讀取(R-OWNDATA-01 規則 7) |
 | `chkRows(rows)` | 各元素皆為一列者回 `null`,否則回索引最小者之訊息 |
-| `cloneRows(data, origins)` | 深層複製(R-ROWUNIT-01、R-VIEWBYTES-01);給予 `origins` 者記入所走訪之原物件 |
+| `cloneRows(data, origins)` | 深層複製(R-ROWUNIT-01),位元組值經 `copyBytes`(R-VIEWBYTES-01);給予 `origins` 者記入所走訪之原物件 |
 
 ## R-EVSEND-01 `change`、`error` 經 wsemi `evEmit` 派發
 
@@ -34,31 +39,31 @@
 
 **規則句**
 
-1. `insert`、`insertBulk`、`save` 之陣列內有元素不是一列(`isRow` 為假:`null`、`undefined`、數字、字串、布林、函數、陣列、內建型別)者,先於任何寫入整批拒絕,訊息為 `invalid data[<k>]: must be an object`,`k` 為索引最小者;`error` 事件恰一次,與 `autoGenPk` 無關.
-2. 無數據之形態不變(R-EMPTYROW-01):`[]`、`[null]`、`[undefined]`、`['']`、`[NaN]`、`[[]]`、不在陣列內之 `{}` 與非物件.
-3. `del` 不整批拒絕:不是一列之元素為該筆 `ok: 0`、`invalid id: not a string at [data[<k>].id]`,其上另掛之 `id` 不採用.
+1. `insert`、`insertBulk`、`save` 之陣列內有元素不是一列(`isRow` 為假:`null`、`undefined`、數字、字串、布林、函數、陣列、內建型別及其子類別之實例)者,先於任何寫入整批拒絕,訊息為 `invalid data[<k>]: must be an object`,`k` 為索引最小者;`error` 事件恰一次,與 `autoGenPk` 無關.
+2. 無數據之形態不變(R-EMPTYROW-01):`[]`、`[null]`、`[undefined]`、`['']`、`[NaN]`、`[[]]`(空陣列不看其標籤)、不在陣列內之 `{}` 與不是一列之值(含帶欄位之內建型別).
+3. `del` 不整批拒絕:不是一列之元素不讀取其主鍵,該筆 `ok: 0`、`invalid id: not a string at [data[<k>].id]`,同批合法之列照刪;其上另掛之 `id` 不採用,讀取即拋錯者亦不使整批失敗.
 4. 判定不得以 `Symbol.toStringTag` 分辨陣列:偽造標籤之物件為一列;帶自訂標籤之陣列仍為陣列,其元素讀取即拋錯者整批拒絕而不視為無數據(可讀性之檢核亦只看 `Array.isArray`).
 5. 檢核之先後:複製 → 元素之形狀(`assertRows`)→ 未帶主鍵之處置(`procPk`)→ `Date` 之年份 → 主鍵與字串良構(`save` 為逐筆失敗)→ `BigInt` → `toJSON` 之輸出(`save` 於該筆寫入時逐筆檢查).
 
-**盤點指令**:`assertRows\(data\)` 3(`insert`、`insertBulk`、`save` 之 Core 各一);`isobj\(|iseobj\(data|isearr\(data|isarr\(data` 0;`del` 之主鍵以 `getRowId`(以 `isRow` 判定) 讀取.
+**盤點指令**:`assertRows\(data\)` 3(`insert`、`insertBulk`、`save` 之 Core 各一);`iseobj\(data|isearr\(data|isarr\(data` 0;`del` 之主鍵以 `getRowId`(以 `isRow` 判定) 讀取.
 
-**測試**:`test/unit-rowshape.test.mjs`.
+**測試**:`test/unit-rowshape.test.mjs`(接線)、`test/unit-hasrows.test.mjs`(`isRow`、`isBuiltin`、`hasRows` 之行為).
 
 ## R-OWNDATA-01 檢核與寫入皆不執行呼叫端之程式
 
 **規則句**
 
 1. 寫入入口之資料只於複製時讀取一次;複製後之檢核、主鍵判定、比對、序列化與事件皆只讀複本,且不經原型鏈執行存取器.
-2. 作法為 `copyRows` 於複本之各層物件遮蔽繼承之存取器:以自有不可列舉之資料屬性蓋過,值為略過存取器後原型鏈上之第一個資料屬性(如 `Date` 之 `toJSON`),沒有者為 `undefined`;不改變自有可列舉之欄位與原型.遮蔽之鍵為可列舉之存取器,與 `id`、`constructor`、`toJSON`、`toISOString`、`valueOf`、`toString`、`Symbol.toPrimitive`、`Symbol.toStringTag`.一般物件之原型鏈上有 `Proxy` 者無從遮蔽,原型改為 `Object.prototype`.
+2. 作法為 `copyRows` 於複本之各層物件遮蔽繼承之存取器:以自有不可列舉之資料屬性蓋過,值為略過存取器後原型鏈上之第一個資料屬性(如 `Date` 之 `toJSON`),沒有者為 `undefined`;不改變自有可列舉之欄位與原型.遮蔽之鍵為可列舉之存取器,與 `id`、`constructor`、`toJSON`、`toISOString`、`valueOf`、`toString`、`Symbol.toPrimitive`、`Symbol.toStringTag`.原型鏈上有 `Proxy` 者無從遮蔽,原型改為本領域同類之原型(陣列、`Map`、`Set`、`Date`、位元組值),其餘為 `Object.prototype`.共用實作為 `src/hideAccessors.mjs`,本套件之鍵由 `src/copyRows.mjs` 之 `keys` 給予.
 3. 重建物件者(`dropUndefined`)以 `newLike` 建立,帶上遮蔽用之屬性.
-4. 不複製而仍為原物件者(`Error`、以存取器或唯讀屬性自訂標籤之物件)不得改動;以物件身分判定(`cloneRows` 之 `origins`),不得再讀取其標籤.
-5. 他領域(vm、jest)之 `Date`、`Map`、`Set`、`ArrayBuffer`、`SharedArrayBuffer`,複本之原型改為本領域之同類,令其結果與本領域者相同.以 JSON 存值,`Map`、`Set`、`ArrayBuffer`、`SharedArrayBuffer` 不論領域皆存為 `{}`,`Date` 存為 ISO 字串.
+4. 不複製而仍為原物件者(不是一列之元素、`Error`、以存取器或唯讀屬性自訂標籤之物件)不得改動;以物件身分判定(`cloneRows` 之 `origins`),不得再讀取其標籤.
+5. 他領域(vm、jest)之 `Date`、`Map`、`Set`、`ArrayBuffer`、`SharedArrayBuffer`、型別陣列、`DataView`,複本之原型改為本領域之同類,令其結果與本領域者相同.以 JSON 存值,`Map`、`Set`、`ArrayBuffer`、`SharedArrayBuffer` 不論領域皆存為 `{}`,`Date` 存為 ISO 字串.
 6. 自有之存取器於複製時讀取一次,轉為資料屬性;原型上之資料屬性不存入,其字串仍受良構檢核(R-ORMSTR-01);原型上之方法 `toJSON` 照用.
-7. 緩衝區已分離之位元組值整批拒絕,`invalid data: must be a readable value`.
+7. 內容不能讀取之位元組值(緩衝區已分離,或縮小至容不下該檢視)整批拒絕,`invalid data: must be a readable value`;長度為 0 而可讀者照常複製.
 
-**盤點指令**:`copyRows\(` 1;`cloneRows\(` 0(只由 `copyRows` 呼叫);`chkOrmData\(` 1,其引數為複本.
+**盤點指令**:`copyRows\(` 1;`cloneRows\(` 0(只由 `copyRows` 呼叫);`hideAccessors\(` 於 `src/copyRows.mjs` 1;`node test/tools/cmpShared.mjs <套件根> …`(w-orm-lmdb)離開碼 0;`chkOrmData\(` 1,其引數為複本.
 
-**測試**:`test/unit-copyrows.test.mjs`;呼叫後改動輸入與訂閱函數隨機失敗之交錯見 `test/unit-interfere.test.mjs`.
+**測試**:`test/unit-copyrows.test.mjs`(接線)、`test/unit-hideaccessors.test.mjs`、`test/unit-copybytes.test.mjs`(共用檔之行為);呼叫後改動輸入與訂閱函數隨機失敗之交錯見 `test/unit-interfere.test.mjs`.
 
 **已知限制**
 
@@ -98,7 +103,7 @@
 
 1. 列有可呼叫之 `toJSON`(自有,或類別原型上之方法)者,存入其輸出;該輸出須有自有之 `id` 且等於給了之主鍵,否則拒絕,訊息為 `can not <入口> by data[<k>] whose toJSON does not keep the id`.`insert`、`insertBulk` 檢查每一列(含主鍵已存在而不寫入者),整批 reject 且不寫入任何一筆;`save` 只檢查要寫入之列,該筆 `ok: 0` 而原列不變.
 2. 檢查者即寫入者:`toJSON` 每列只執行一次,檢查與存入為同一份,不得先檢查再由序列化另行呼叫一次.
-3. `toJSON` 拋錯或其輸出不能序列化(`BigInt`、循環參照)者不屬本規則:須寫入時以原錯誤整批 reject,不須寫入者不受影響.
+3. `toJSON` 拋錯或其輸出不能序列化(`BigInt`、循環參照)者不屬本規則:須寫入時以原錯誤整批 reject(`save` 之同批後筆取代者亦同,R-BIGINT-01 規則 4),不須寫入者不受影響.
 4. `save` 更新既有之列時,待寫入者為以自有欄位合併所得之一般物件(R-MERGETYPE-01),類別原型上之 `toJSON` 不使用;自有之 `toJSON` 函數仍為其一欄,依規則 1.
 
 **依據**:以主鍵取列者依鍵讀取(R-PKFIND-01),存入之列內 `id` 須與鍵相同.
@@ -113,14 +118,21 @@
 
 **規則句**
 
-1. `insert`、`insertBulk`、`save` 之資料含 JSON 不能存入之 `BigInt`(含其包裝物件與 `BigInt64Array`、`BigUint64Array`)者,於讀取資料庫之前整批拒絕,與其後是否需要寫入無關;訊息為 `JSON.stringify` 之原生訊息.
+1. `insert`、`insertBulk`、`save` 之資料含 JSON 不能存入之 `BigInt`(含其包裝物件與 `BigInt64Array`、`BigUint64Array`)者,於讀取資料庫之前整批拒絕,與其後是否需要寫入無關;訊息為 `JSON.stringify` 之原生訊息.有可呼叫之 `toJSON` 者依規則 3.
 2. `save` 之資料中已判為該筆失敗者(主鍵或字串不合格)不寫入,不列入檢核.
-3. 不存入 JSON 之處(`Map`、`Set` 之內容)不檢;帶 `toJSON` 者之輸出由寫入時判定;使用端定義 `BigInt.prototype.toJSON` 者照其輸出存入.
-4. 循環參照與其他無法序列化者仍為寫入時之錯誤.
+3. 不存入 JSON 之處(`Map`、`Set` 之內容)不檢;有可呼叫之 `toJSON` 者以實際存入者為準,於寫入時判定,含 `BigInt` 者整批拒絕而不寫入任何一筆,同批後筆以同主鍵取代者亦同:
+
+   | `toJSON` 之位置 | 新增(`insert`、`insertBulk`、`save`) | `save` 更新既有之列 |
+   |---|---|---|
+   | 類別原型上 | 存入 `toJSON` 之輸出:輸出含 `BigInt` 者拒絕,自有欄位含之而輸出不含者照存 | 存入自有欄位:自有欄位含 `BigInt` 者拒絕,輸出不看 |
+   | 列自有 | 同上 | 合併後仍有 `toJSON`,存入其輸出:輸出含 `BigInt` 者拒絕 |
+
+   使用端定義 `BigInt.prototype.toJSON` 者照其輸出存入.
+4. 循環參照與其他無法序列化者為寫入時之錯誤,整批拒絕;`save` 之同批前筆無法序列化者,不因後筆以同主鍵取代而成功(`batch` 逐筆編碼,任一筆失敗即整批不寫入).
 
 **盤點指令**:`chkBigInt\(` 3(三個入口之 Core 各一,皆在讀取資料庫之前).
 
-**測試**:`test/unit-jsonrow.test.mjs`〈BigInt〉.
+**測試**:`test/unit-jsonrow.test.mjs`〈BigInt〉與其中之八格表 `CELLS`(`toJSON` 之位置 × 新增或更新 × 有無同批後筆).
 
 ## R-OPEN-01 開啟失敗與等待開啟逾時
 

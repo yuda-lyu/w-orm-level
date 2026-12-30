@@ -4,7 +4,7 @@ import { Level } from 'level'
 import WOrm from '../src/WOrmLevel.mjs'
 
 
-//主鍵(id)只認「自有可列舉之資料屬性」, 規則見sgud/rule/rulebook.md R-PKOWN-01(第569項全族規則, 承w-orm-lowdb之olw569)
+//主鍵(id)只認「自有可列舉之資料屬性」, 規則見sgud/rule/rulebook_pk.md R-PKOWN-01(第569項全族規則, 承w-orm-lowdb之olw569)
 //缺陷(修前, 1.0.69): 呼叫端之列其id為繼承(原型鏈上, 如Object.create({ id: 'a9' })或類別實例原型上之getter/資料屬性)時, cloneDeep保留原型,
 //  procPk以get(v, 'id')讀得原型上之字串而判為「已帶」, 資料庫以JSON序列化只存自有可列舉屬性, 故以繼承值為鍵寫入無id欄之列(主鍵遺失);
 //  或與資料庫內同值之既有列衝突(insert靜默跳過、insertBulk整批reject、save覆寫該既有列、del刪除該既有列)

@@ -193,7 +193,8 @@ describe('unit-openclose', function() {
             Level.prototype._close = async function() {
                 throw boom
             }
-            assert.equal((await rej(wo.close())).cause ?? boom, boom)
+            let err = await rej(wo.close())
+            assert.deepEqual([err.message, err.code, err.cause === boom], ['Database failed to close', 'LEVEL_DATABASE_NOT_CLOSED', true])
             assert.equal((await rej(wo.select())).message, msgClosed('select'))
             Object.assign(Level.prototype, proto)
             await wo.close()

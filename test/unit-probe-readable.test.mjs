@@ -2,10 +2,10 @@ import assert from 'assert'
 import fs from 'fs'
 import w from 'wsemi'
 import isearr from 'wsemi/src/isearr.mjs'
-import iseobj from 'wsemi/src/iseobj.mjs'
-import cloneDeep from 'lodash-es/cloneDeep.js'
 import WOrm from '../src/WOrmLevel.mjs'
 import cloneRows from '../src/cloneRows.mjs'
+import copyRows from '../src/copyRows.mjs'
+import hasRows from '../src/hasRows.mjs'
 import { mkObserver } from './lib/mkObserver.mjs'
 import { arr1Getter, proxyOwnKeysThrows, proxyTagThrows, proxyRevoked, proxyGopdThrows, proxyProtoThrows, protoChainOwnKeysThrows, symbolOnlyGopdThrows, symbolOnlyReadable, arrLenThrows, arrRevoked } from './lib/hostile.mjs'
 
@@ -436,8 +436,8 @@ describe('probe-readable', function() {
         }
     })
 
-    //有效之物件Proxy: 其ownKeys陷阱之呼叫次數同iseobj + cloneDeep(修前基準), 檢測不得多列一次鍵; 標籤非Object之無效輸入(空陣列Proxy)之ownKeys陷阱呼叫次數為0
-    describe('valid object Proxy data: ownKeys trap is called as often as iseobj + cloneDeep; invalid array-tag Proxy never lists keys', function() {
+    //有效之物件Proxy: 其ownKeys陷阱之呼叫次數同判定(hasRows)與複製(copyRows)各一次, 檢測不得多列一次鍵, 自有存取器只執行一次; 標籤非Object之無效輸入(空陣列Proxy)之ownKeys陷阱呼叫次數為0
+    describe('valid object Proxy data: ownKeys trap is called as often as hasRows + copyRows; invalid array-tag Proxy never lists keys', function() {
         let mkCountProxy = (target) => {
             let c = { n: 0 }
             let p = new Proxy(target, {
@@ -449,14 +449,21 @@ describe('probe-readable', function() {
             return { p, c }
         }
         let base = mkCountProxy({ id: 'b0', a: 1 })
-        iseobj(base.p)
-        cloneDeep(base.p)
+        hasRows(base.p)
+        copyRows(base.p)
         for (let fn of ['insert', 'insertBulk', 'save', 'del']) {
-            it(`${fn}: valid object Proxy data lists keys exactly as often as iseobj + cloneDeep (${base.c.n}) [rule 4]`, async function() {
+            it(`${fn}: valid object Proxy data lists keys exactly as often as hasRows + copyRows (${base.c.n}), and its accessor runs once [rule 4]`, async function() {
                 let wo = mk(`okeys-${fn}`)
-                let t = mkCountProxy({ id: `o-${fn}`, a: 1 })
+                let n = 0
+                let t = mkCountProxy(Object.defineProperty({ id: `o-${fn}` }, 'a', {
+                    get() {
+                        n++
+                        return 1
+                    },
+                    enumerable: true,
+                }))
                 await wo[fn](t.p)
-                assert.strict.equal(t.c.n, base.c.n)
+                assert.deepStrictEqual([t.c.n, n], [base.c.n, 1])
             })
             it(`${fn}: invalid empty array Proxy: its ownKeys trap is never called (the array tag does not list keys) [rule 3]`, async function() {
                 let wo = mk(`okeys-empty-${fn}`)
