@@ -13,11 +13,13 @@ rollupFiles({
     nameDistType: 'kebabCase',
     globals: {
         'util': 'util',
+        'path': 'path',
         'level': 'level',
         'mingo': 'mingo',
     },
     external: [
         'util',
+        'path',
         'level',
         'mingo',
     ],

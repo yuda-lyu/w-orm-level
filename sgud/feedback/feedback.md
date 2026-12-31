@@ -34,3 +34,5 @@
 | 2026-12-29 | 自有套件 | wsemi 或 w-orm 共用層(共用函數候選) | 承 2026-12-28〈共用函數候選〉: `src/chkBigInt.mjs`、`src/toJsonRow.mjs` 於 w-orm-lowdb、w-orm-level 逐字相同,抽出時一併評估 | 帳本 `rulebook_evt.md`〈共用之檔〉 |
 | 2026-12-30 | 自有套件 | wsemi 或 w-orm 共用層(共用函數候選) | 承 2026-12-28〈共用函數候選〉: `src/hasRows.mjs`、`src/copyBytes.mjs`、`src/hideAccessors.mjs`、`src/chkStoreOpt.mjs` 於四套件已逐位元組相同,可直接抽出 | 統一規格 T15;w-orm-lmdb 回饋 #54 |
 | 2026-12-30 | 全域技能 | role-coder-for-test(§1) | 斷言之實際值不得寫成 `實際值 ?? 期望值`: 實際值為 `undefined` 時恆真;本套件 `unit-openclose` 有一處,已改 | w-orm-lmdb 回饋 #57 |
+| 2027-01-01 | 自有套件 | wsemi(共用函數候選) | #31 建議收一個「把使用端所給之路徑於當下轉為絕對路徑」之函數: Windows 以 `path.resolve`,其他平台只接上工作目錄而不消去 `..`(其前為目錄連結者,系統由連結之目標往上),已為完整路徑者原樣交回.wsemi 1.9.135 之內部函數 `_fsPathAbs` 即此規則,匯出後各套件可改用之.`path.resolve` 於後者會指到他處;跨套件規格〈輸入參數之檢測機制〉V25 之「以 `path.resolve` 轉為絕對路徑」宜同步註明此差別 | `src/toAbsPath.mjs` 於 w-orm-level、w-orm-lowdb 逐字相同,w-data-scheduler 另有同程式一份;測試 `unit-abspath` 之〈其他平台〉案 |
+| 2027-01-01 | 自有套件、跨套件規格 | (處置,承接 #31) | 跨套件規格〈路徑於呼叫當時定案〉已補:Windows 以外之平台可只接上工作目錄而不消去 `..`(與系統解析原路徑之結果相同).三套件與 wsemi 內部同一規則之函數登記為共用函數候選,先查既有函數之組合能否達成再決定是否匯出;在此之前各套件自留逐字相同之 `src/toAbsPath.mjs` | 主控 2027-01-01 |

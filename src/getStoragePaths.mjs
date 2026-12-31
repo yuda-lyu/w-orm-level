@@ -1,8 +1,8 @@
 //儲存路徑清單, 供getDiagSecrets之paths宣告(診斷輸出遮罩用; 依規格〈診斷輸出與遮罩〉Q3, 對外錯誤值不遮儲存路徑)
-//只算路徑本身: 儲存位址`${url}/${db}/${cl}`(即傳給Level者)與url, 各取原樣與以目前工作目錄解析之絕對路徑(正斜線);
+//只算路徑本身: 儲存位址`${url}/${db}/${cl}`與url(實際傳給Level之絕對路徑由WOrmLevel另行宣告), 各取原樣與以目前工作目錄解析之絕對路徑(正斜線);
 //正反斜線、磁碟機代號大小寫、UNC等字串變體, 以及過短或全為路徑符號者之剔除, 皆由wsemi之getDiagSecrets處理, 此處不重做;
 //唯過短或全為路徑符號之url(如'.'、'./')不另推導絕對路徑(其絕對形式即工作目錄, 列入會吞掉大量無關文字)
-//不靜態import Node內建模組(dist由rollup打包為UMD, gDistRollup.mjs之external只列level、mingo): 以globalThis.process.cwd()取工作目錄, 取不到(非Node)則略過絕對路徑
+//不靜態import Node內建模組: 以globalThis.process.cwd()取工作目錄, 取不到(非Node)則略過絕對路徑
 
 
 function isUsable(s) {

@@ -103,7 +103,7 @@ R-MERGETYPE-01、R-SAMEJSON-01、R-AUTOINS-01 只涉及 `save`,已套.`select`�
 
 **規則句**
 
-1. 比對之兩側為取代後之列與庫內之列(R-MERGETYPE-01).含 `Date`、`NaN`、`Infinity`、`Map`、`Set`、`RegExp`、`Buffer`、型別陣列、函數、類別實例等經 JSON 存入後會改變之值者,同值再存不寫入而回 `nModified: 0`,與 w-orm-lmdb 之 `Date` 一致.
+1. 比對之兩側為取代後之列與庫內之列(R-MERGETYPE-01);取代後之列自有可呼叫之 `toJSON` 者,為其輸出(R-ROWKEY-01 規則 2).含 `Date`、`NaN`、`Infinity`、`Map`、`Set`、`RegExp`、`Buffer`、型別陣列、函數、類別實例等經 JSON 存入後會改變之值者,同值再存不寫入而回 `nModified: 0`,與 w-orm-lmdb 之 `Date` 一致.
 2. `isSameStored` 先以去除 `undefined` 後之內容比對,相同即止;不同者才以 `isSameJson` 逐欄序列化比對,遇第一個不同之欄即結束.
 3. 同批前筆剛寫入之列(主鍵記於 `news`)為記憶體內之物件,較後之同主鍵者以 `toStored` 取其 JSON 往返後之內容為現值,令同批與分批之結果相同;前筆為帶 `toJSON` 之類別實例者即需此,其存入者為回傳值而非自有欄位.
 4. 無法序列化者(`BigInt`、循環參照等)判為不同,由其後之寫入以既有通道回報.

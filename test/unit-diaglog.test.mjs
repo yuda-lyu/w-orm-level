@@ -83,8 +83,8 @@ describe('diaglog: 單一出口掃描(規則①, D1單一實作)', function() {
     let reOut = [/\bconsole\b/, /\bstdout\b/, /\bstderr\b/, /\bemitWarning\b/, /\brequire\b/, /\bimport\s*\(/]
     let reEnv = [/\bprocess\b/, /\bglobalThis\b/, /\bglobal\b/]
 
-    it('src只有WOrmLevel.mjs、getStoragePaths.mjs、儲存位置設定之檢核chkStoreOpt.mjs與九個列處理函數: 無自寫之getDiag.mjs(遮罩、摘要與出口一律用wsemi之共用實作)', function() {
-        assert.deepStrictEqual(files.sort(), ['WOrmLevel.mjs', 'chkBigInt.mjs', 'chkStoreOpt.mjs', 'cloneRows.mjs', 'copyBytes.mjs', 'copyRows.mjs', 'dropUndefined.mjs', 'getStoragePaths.mjs', 'hasRows.mjs', 'hideAccessors.mjs', 'isSameJson.mjs', 'toJsonRow.mjs'])
+    it('src只有WOrmLevel.mjs、getStoragePaths.mjs、儲存位置設定之檢核chkStoreOpt.mjs與轉絕對路徑toAbsPath.mjs, 及九個列處理函數: 無自寫之getDiag.mjs(遮罩、摘要與出口一律用wsemi之共用實作)', function() {
+        assert.deepStrictEqual(files.sort(), ['WOrmLevel.mjs', 'chkBigInt.mjs', 'chkStoreOpt.mjs', 'cloneRows.mjs', 'copyBytes.mjs', 'copyRows.mjs', 'dropUndefined.mjs', 'getStoragePaths.mjs', 'hasRows.mjs', 'hideAccessors.mjs', 'isSameJson.mjs', 'toAbsPath.mjs', 'toJsonRow.mjs'])
     })
 
     it('WOrmLevel.mjs之診斷出口來自wsemi/src/getDiag.mjs與getDiagSecrets.mjs, 不另寫等價實作', function() {
@@ -206,7 +206,7 @@ describe('diaglog: 站點盤點(R-DIAG-01站點全集, 原始碼鎖定; 行為�
     })
 
     it('getDiag之宣告: secrets取自getDiagSecrets({ paths })、codes為[\'level\']、safeKeys為[\'mode\'](safe只用mode)', function() {
-        assert.ok(/getDiag\(opt, \{\s*secrets: getDiagSecrets\(\{ paths: getStoragePaths\(url, db, cl\) \}\),\s*codes: \['level'\],\s*safeKeys: \['mode'\],\s*\}\)/.test(code))
+        assert.ok(/getDiag\(opt, \{\s*secrets: getDiagSecrets\(\{ paths: \[\.\.\.getStoragePaths\(url, db, cl\), storage\] \}\),\s*codes: \['level'\],\s*safeKeys: \['mode'\],\s*\}\)/.test(code))
     })
 
     it('外來值之diag.err站點: Level建構期(try/catch)與close()之後端reject', function() {

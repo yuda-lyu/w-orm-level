@@ -101,16 +101,16 @@
 
 **規則句**
 
-1. 列有可呼叫之 `toJSON`(自有,或類別原型上之方法)者,存入其輸出;該輸出須有自有之 `id` 且等於給了之主鍵,否則拒絕,訊息為 `can not <入口> by data[<k>] whose toJSON does not keep the id`.`insert`、`insertBulk` 檢查每一列(含主鍵已存在而不寫入者),整批 reject 且不寫入任何一筆;`save` 只檢查要寫入之列,該筆 `ok: 0` 而原列不變.
-2. 檢查者即寫入者:`toJSON` 每列只執行一次,檢查與存入為同一份,不得先檢查再由序列化另行呼叫一次.
-3. `toJSON` 拋錯或其輸出不能序列化(`BigInt`、循環參照)者不屬本規則:須寫入時以原錯誤整批 reject(`save` 之同批後筆取代者亦同,R-BIGINT-01 規則 4),不須寫入者不受影響.
+1. 列有可呼叫之 `toJSON`(自有,或類別原型上之方法)者,存入其輸出;該輸出須有自有之 `id` 且等於給了之主鍵,否則拒絕,訊息為 `can not <入口> by data[<k>] whose toJSON does not keep the id`.`insert`、`insertBulk` 檢查每一列(含主鍵已存在而不寫入者),整批 reject 且不寫入任何一筆;`save` 只檢查要寫入之列,該筆 `ok: 0` 而原列不變.`save` 更新既有之列時,輸出沒有同一 `id` 者內容必與以本套件寫入之現值不同,故一律屬要寫入者.
+2. 檢查者即寫入者:`toJSON` 每列只執行一次,檢查與存入為同一份,不得先檢查再由序列化另行呼叫一次.`save` 更新既有之列時,與現值之比對亦用該份:先取實際存入之內容(`toRow`)再比對(`isSameStored`),輸出與現值相同者回 `nModified: 0`(2026-12-31 外審,so2061).
+3. `toJSON` 拋錯或其輸出不能序列化(`BigInt`、循環參照)者不屬本規則:`save` 更新既有之列時無從比對,視為須寫入;須寫入時以原錯誤整批 reject(`save` 之同批後筆取代者亦同,R-BIGINT-01 規則 4),不須寫入者不受影響.
 4. `save` 更新既有之列時,待寫入者為以自有欄位合併所得之一般物件(R-MERGETYPE-01),類別原型上之 `toJSON` 不使用;自有之 `toJSON` 函數仍為其一欄,依規則 1.
 
 **依據**:以主鍵取列者依鍵讀取(R-PKFIND-01),存入之列內 `id` 須與鍵相同.
 
-**盤點指令**:`toRow\(` 4(`insert`、`insertBulk` 各 1,`save` 之更新與插入 2);`toJsonRow\(` 1(`toRow` 內);`client\.batch\(` 之寫入值皆經 `toRow`.
+**盤點指令**:`toRow\(` 4(`insert`、`insertBulk` 各 1,`save` 之更新與插入 2;更新者先於 `isSameStored\(`);`toJsonRow\(` 1(`toRow` 內);`client\.batch\(` 之寫入值皆經 `toRow`.
 
-**測試**:`test/unit-jsonrow.test.mjs`〈toJSON之輸出〉(w-orm-lowdb、w-orm-level 逐字相同).
+**測試**:`test/unit-jsonrow.test.mjs`〈toJSON之輸出〉(w-orm-lowdb、w-orm-level 逐字相同);`save` 更新既有之列者另見其〈只執行一次, 以其輸出判定是否變更並存入同一份〉.
 
 ## R-BIGINT-01 含 `BigInt` 之列於入口整批拒絕
 

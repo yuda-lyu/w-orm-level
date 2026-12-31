@@ -4,7 +4,10 @@
 
 - 語料 wire 案處置(2026-12-16,r28a): `api-diagwire` 之「wire案歸類全集」對 wsemi 1.9.116 語料 wire 案 24 個全數歸類(DETAIL 9、BRIEF 1、REJECT 2〔T07 與 DETAIL 重疊〕、NA 13);新增之 R28(持有共用之連線資源之錯誤值)判不適用: 本套件之 reject 經 `maskDiagErr`,惟下層 level(classic-level 原生 LevelDB,內嵌式、無網路連線)之錯誤只有訊息、`code` 與 `cause`,不持有 agent、socket、Session、分派器(理由見帳本 R-DIAG-01).
 - 語料 wire 案處置(2026-11-01,orm233): wsemi 1.9.36 之 A11(`genDiagFunLog` 之 `opt.safeKeys`)、C14(`getDiagBriefErr` 之 `types`)、U22(`getDiagSecrets` 之 `conns`)皆判不適用: `src/WOrmLevel.mjs` 只引入 `getDiag`(:23)與 `getDiagSecrets`(:24),兩者不引入 `genDiagFunLog`;宣告為 `paths`(`getStoragePaths`)、`codes:['level']`、`safeKeys:['mode']`(:154-157),無 `types`、`conns`.
-- 本輪(or1923,2026-12-30～31,晚於 1.0.118;w-orm-lowdb、w-orm-lmdb、w-orm-level、w-orm-mongodb 一致): `src/hasRows.mjs`、`src/copyBytes.mjs`、`src/hideAccessors.mjs`、`src/chkStoreOpt.mjs` 四檔與其測試於四套件逐位元組相同(統一規格 T15);內建型別不看標籤,帶欄位者亦不是一列;不能讀取之位元組值整批拒絕;不是一列之元素不複製、不讀取;`opt` 為內建型別之物件者拒絕.`save` 之程式未改(同批前筆無法序列化者、`BigInt` 之檢核原即合於規則),以測試釘住.
+- 本輪(so2061,2027-01-01,晚於 1.0.119;w-orm-lowdb 同改): `save` 更新既有列而合併後之列帶可呼叫之 `toJSON` 者,只執行一次,以實際存入之內容與現值比對,相同者不寫入(R-ROWKEY-01、R-SAMEJSON-01);`opt.url` 給相對路徑者於建構當時定案,其後切換工作目錄不影響(R-STOREOPT-01,`src/toAbsPath.mjs` 與 w-orm-lowdb 逐字相同).
+  - 驗證: `npm test` 為 **6121 passing / 210 pending / 0 failing**(210 pending 為既有之 GridFS 案);`unit-jsonrow`、`unit-abspath` 對改前 `src` 為 22 failing;改動行之機械變異 36 項全殺,`toAbsPath.mjs` 定稿後另跑 13 項全殺,改回舊寫法 3 項皆轉紅;於副本建置之產物實跑相符(`toolg/gDistRollup.mjs` 之 `globals`、`external` 已補 `path`).依賴升為 wsemi 1.9.135 後主控另跑全套,案數與結果相同;相對路徑、經目錄連結之 `..` 與 `toJSON` 之執行次數另以獨立腳本於 Windows 與 Linux 核對相符.
+  - 未涵蓋: 只於 Windows 執行;`toAbsPath` 於其他平台之分支以替換路徑模組驗.
+- 前輪(or1923,2026-12-30～31,晚於 1.0.118;w-orm-lowdb、w-orm-lmdb、w-orm-level、w-orm-mongodb 一致): `src/hasRows.mjs`、`src/copyBytes.mjs`、`src/hideAccessors.mjs`、`src/chkStoreOpt.mjs` 四檔與其測試於四套件逐位元組相同(統一規格 T15);內建型別不看標籤,帶欄位者亦不是一列;不能讀取之位元組值整批拒絕;不是一列之元素不複製、不讀取;`opt` 為內建型別之物件者拒絕.`save` 之程式未改(同批前筆無法序列化者、`BigInt` 之檢核原即合於規則),以測試釘住.
   - 驗證: `npm test` 為 **6089 passing / 210 pending / 0 failing**;改前改後對拍 300 組、4,200 個操作 0 處不同;機械變異 共用檔 335 項殺 327(其餘 6 項等價、2 項為懸置),`copyRows.mjs` 與 `cloneRows.mjs` 26 項全殺(同檔,於 w-orm-lmdb 執行).
   - 未涵蓋: 只於 Windows 執行;w-orm-postgresql、w-orm-reladb、w-orm-mdb 尚未套用共用檔.
 - 前輪(ka1773 與續輪 ka1773b,2026-12-28～29,晚於 1.0.117;w-orm-lowdb、w-orm-level、w-orm-lmdb 一致): 事件改經 wsemi `evEmit` 派發;批次內有不是一列之元素者整批拒絕;檢核與寫入皆不執行呼叫端之程式;他領域之 `Date`、`Map`、`ArrayBuffer` 等與本領域者結果相同.本套件另改條件以字串限定 `id` 者只讀取該些主鍵、`toJSON` 之輸出須保有同一 `id`、`BigInt` 於入口拒絕、開啟失敗與逾時之錯誤、`close()` 呼叫後之操作一律拒絕.皆見 `rulebook_evt.md` 與 README〈Breaking changes〉.
@@ -35,13 +38,13 @@
 | **主鍵只認自有可列舉之資料屬性**(列之 `id` 為繼承〔原型鏈〕或自有不可列舉者視為未帶:`autoGenPk` true 補新主鍵〔`defineProperty`,不經賦值〕、false 整批 reject;`del` 該筆 `ok:0` 且不刪同值列;繼承存取器之回傳值不探測) | **已套(2026-11-20,olv569,第 569 項)** | **R-PKOWN-01**(與 R-PKGIVEN-01、R-PROBE-01 S12、R-ALIGN-01 A2 銜接) | **`unit-pk-own`**(257 案)、改釘 `unit-pk-given`、`unit-probe-readable`、`unit-align-readable`、`api-diagwire` |
 | 輸入之列(w-orm 系列一致): 同一物件於一批出現多次者各自補主鍵、值為 `undefined` 之欄視為未給、`[{}]` 為一列、無數據時仍檢核選項、同批同主鍵以最後一筆為準 | 已套(2026-12-26,晚於 1.0.112) | R-ROWUNIT-01、R-UNDEF-01、R-EMPTYROW-01、R-EMPTYOPT-01、R-SAMEPK-01(`rulebook_row.md`) | `unit-rowinput`、`unit-rowfuncs` |
 | `save` 有給之欄整個取代、未給之欄保留,不往內合併;內容相同以存入後之內容判定;`option.autoInsert` 僅嚴格之 `false` 才不插入,讀取即拋錯者整批拒絕 | 已套(2026-12-26;整個取代晚於 1.0.113,餘晚於 1.0.112) | R-MERGETYPE-01、R-SAMEJSON-01、R-AUTOINS-01(`rulebook_row.md`) | `unit-savetype` |
-| 決定儲存位置之設定(`opt`、`opt.url`、`opt.db`、`opt.cl`)給了而無效者建構時拋錯,不改用預設;未給(`undefined`、`null`)者取預設;任一段以點結尾者拒絕 | 已套(2026-12-27,晚於 1.0.114) | R-STOREOPT-01 | `unit-storeopt`、`unit-chkstoreopt`(工具 `test/tools/storeOptCases.mjs`) |
+| 決定儲存位置之設定(`opt`、`opt.url`、`opt.db`、`opt.cl`)給了而無效者建構時拋錯,不改用預設;未給(`undefined`、`null`)者取預設;任一段以點結尾者拒絕;`opt.url` 給相對路徑者於建構當時轉為絕對路徑 | 已套(2026-12-27,晚於 1.0.114;相對路徑晚於 1.0.119) | R-STOREOPT-01 | `unit-storeopt`、`unit-chkstoreopt`、`unit-abspath`(工具 `test/tools/storeOptCases.mjs`) |
 | 輸入(資料、選項、條件)於呼叫當下讀取並複製,呼叫返回後改動不影響該次操作;`Error`、`URL`、帶自訂型別標籤之物件不複製 | 已套(2026-12-27,晚於 1.0.114) | R-ORMSTR-01、R-WRITE-ERR-01 規則 1 | `unit-copytime`(工具 `test/tools/copyTimeCases.mjs`) |
 | `change`、`error` 之每個監聽函數皆被呼叫;同步拋錯與 Promise 被拒者各輸出一次診斷,不影響操作 | 已套(2026-12-28,晚於 1.0.117) | `rulebook_evt.md`: R-EVSEND-01 | `unit-eventsend`(工具 `test/tools/eventSendScenario.mjs`) |
 | `insert`、`insertBulk`、`save` 之批次內有不是一列之元素者整批拒絕;陣列只以 `Array.isArray` 判定;內建型別(含 `Blob`、`URL` 等)帶欄位者亦不是一列,不是一列之元素原樣交回 `error` 事件 | 已套(2026-12-28,晚於 1.0.117) | `rulebook_evt.md`: R-ROWSHAPE-01 | `unit-rowshape`、`unit-hasrows` |
 | 檢核與寫入皆不執行呼叫端之程式(遮蔽繼承之存取器);他領域之內建值與本領域者結果相同;不能讀取之位元組值(緩衝區已分離,或縮小至容不下該值)整批拒絕 | 已套(2026-12-28,晚於 1.0.117) | `rulebook_evt.md`: R-OWNDATA-01 | `unit-copyrows`、`unit-copybytes`、`unit-hideaccessors`、`unit-wellformed`、`unit-interfere`(工具 `test/tools/randOps.mjs`) |
 | `select`、`delAll` 之條件以字串限定 `id` 者(等值、`$eq`、`$in`,含最上層 `$and` 之任一項)只讀取該些主鍵之列,次序與走訪整表相同 | 已套(2026-12-28,晚於 1.0.117) | `rulebook_evt.md`: R-PKFIND-01 | `unit-find-bypk` |
-| 帶 `toJSON` 之列,其輸出須保有同一 `id`,否則拒絕;檢查與存入為同一份 | 已套(2026-12-29,晚於 1.0.117) | `rulebook_evt.md`: R-ROWKEY-01 | `unit-jsonrow` |
+| 帶 `toJSON` 之列,其輸出須保有同一 `id`,否則拒絕;檢查、比對與存入為同一份,`save` 更新者只執行一次 | 已套(2026-12-29,晚於 1.0.117;`save` 之比對晚於 1.0.119) | `rulebook_evt.md`: R-ROWKEY-01 | `unit-jsonrow` |
 | 含 `BigInt` 之列於入口整批拒絕,與是否需要寫入無關 | 已套(2026-12-29,晚於 1.0.117;`src/chkBigInt.mjs` 與 w-orm-lowdb 逐字相同) | `rulebook_evt.md`: R-BIGINT-01 | `unit-jsonrow` |
 | 開啟失敗之實例,各操作之 `Error` 帶 `code` `LEVEL_DATABASE_NOT_OPEN`;等待開啟以 10 秒為限,逾時者以 `Error` 拒絕 | 已套(2026-12-29,晚於 1.0.117) | `rulebook_evt.md`: R-OPEN-01 | `unit-openclose` |
 | `close()` 一呼叫即視為已關閉,其後之操作一律拒絕,先前送出者照常完成 | 已套(2026-12-29,晚於 1.0.117) | `rulebook_evt.md`: R-CLOSE-01 | `unit-openclose`、`unit-closed` |
@@ -55,7 +58,7 @@
 
 ## R-DIAG-01 現況(mig-level)
 
-- 實作: 遮罩、摘要、出口全用 wsemi ≥ 1.9.31 之 `getDiag`/`getDiagSecrets`(`src/getDiag.mjs` 已刪,D1 單一實作);本套件診斷面只有宣告與接線(`src/` 除七個列處理函數 `cloneRows`、`copyRows`、`hasRows`、`dropUndefined`、`isSameJson`、`chkBigInt`、`toJsonRow` 與儲存位置之檢核 `chkStoreOpt.mjs` 外只有兩個檔;2026-11-20 起本地 `probeReadable.mjs` 已刪,改用 wsemi `chkReadable`): `src/getStoragePaths.mjs`(`paths` 來源:儲存位址與 url,原樣+cwd 絕對路徑)與 `src/WOrmLevel.mjs`(`getDiag(opt, { secrets: getDiagSecrets({ paths }), codes: ['level'], safeKeys: ['mode'] })`、`mkOwnErr`/`outErr`/`outMsg`).
+- 實作: 遮罩、摘要、出口全用 wsemi ≥ 1.9.31 之 `getDiag`/`getDiagSecrets`(`src/getDiag.mjs` 已刪,D1 單一實作);本套件診斷面只有宣告與接線(`src/` 除七個列處理函數 `cloneRows`、`copyRows`、`hasRows`、`dropUndefined`、`isSameJson`、`chkBigInt`、`toJsonRow` 、儲存位置之檢核 `chkStoreOpt.mjs` 與 `toAbsPath.mjs` 外只有兩個檔;2026-11-20 起本地 `probeReadable.mjs` 已刪,改用 wsemi `chkReadable`): `src/getStoragePaths.mjs`(`paths` 來源:儲存位址與 url,原樣+cwd 絕對路徑)與 `src/WOrmLevel.mjs`(`getDiag(opt, { secrets: getDiagSecrets({ paths }), codes: ['level'], safeKeys: ['mode'] })`、`mkOwnErr`/`outErr`/`outMsg`).
 - 預設輸出: `change handler threw { mode, errType, errCode? }` / `error handler threw { … }`(`console.log`,stdout);`logDetail:true` 輸出 `console.log(標籤, 細節)`(遮罩拷貝);`funLog(label, safe, detail)` 取代 console,`detail` 為遮罩拷貝.
 - 診斷輸出自身拋錯(2026-12-10 ol1051 起依 wsemi 1.9.112): 取細節拋錯時細節為 `(unprintable)`;`console.log` 每次診斷恰呼叫一次,其本身拋錯即放棄、不補寫;操作結果不受影響.測試 `api-diaglog`〈規則⑥〉change、error 兩站;README〈診斷輸出〉、`src/WOrmLevel.mjs` JSDoc 註同步.
 - 儲存位址視同連線字串: 診斷輸出(細節)遮為 `***`;**對外錯誤值不遮路徑**(Q3).

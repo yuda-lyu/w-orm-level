@@ -139,6 +139,101 @@ describe('unit-jsonrow', function() {
             }
         })
 
+        describe('save更新既有之列, 列自有toJSON函數: 只執行一次, 以其輸出判定是否變更並存入同一份', function() {
+            let ROW = { id: 'a', v: 1, t: '1970-01-01T00:00:00.000Z' }
+            let MSG = 'can not save by data[0] whose toJSON does not keep the id'
+            let same = { n: 1, nInserted: 0, nModified: 0, ok: 1 }
+            let mod = { n: 1, nInserted: 0, nModified: 1, ok: 1 }
+            let bad = { n: 1, nInserted: 0, nModified: 0, ok: 0, err: MSG }
+
+            //ONES, 單筆: [自有欄位, toJSON, 該筆結果(RegExp為整批拒絕之訊息), 其後之列]
+            let ONES = {
+                '輸出與現值相同': [{ v: 1 }, () => ({ ...ROW }), same, ROW],
+                '輸出與現值相同, 自有欄位不同': [{ v: 99, z: 1 }, () => ({ ...ROW }), same, ROW],
+                '輸出與現值相同, 只有鍵序不同': [{ v: 1 }, () => ({ t: ROW.t, v: 1, id: 'a' }), same, ROW],
+                '輸出經JSON存入後始與現值相同': [{ v: 1 }, () => ({ ...ROW, t: new Date(0), u: undefined, f: () => 1 }), same, ROW],
+                '輸出為合併後之自有欄位, 與現值相同': [{ v: 1 }, function() {
+                    let { toJSON, ...r } = this
+                    return r
+                }, same, ROW],
+                '輸出為合併後之自有欄位, 與現值不同': [{ v: 2 }, function() {
+                    let { toJSON, ...r } = this
+                    return r
+                }, mod, { ...ROW, v: 2 }],
+                '輸出與現值不同': [{ v: 1 }, () => ({ id: 'a', v: 5 }), mod, { id: 'a', v: 5 }],
+                '輸出之主鍵不同': [{ v: 1 }, () => ({ ...ROW, id: 'other' }), bad, ROW],
+                '輸出沒有主鍵': [{ v: 1 }, () => ({ v: 1, t: ROW.t }), bad, ROW],
+                '輸出為undefined': [{ v: 1 }, () => undefined, bad, ROW],
+                '拋錯': [{ v: 1 }, () => {
+                    throw new Error('tojson-boom')
+                }, /^tojson-boom$/, ROW],
+                '輸出含BigInt': [{ v: 1 }, () => ({ ...ROW, b: 5n }), /BigInt/, ROW],
+            }
+            for (let [name, [own, f, want, row]] of Object.entries(ONES)) {
+                it(name, async function() {
+                    let { wo, evs } = await store.mk()
+                    await wo.insert(ROW)
+                    evs.length = 0
+                    let n = 0
+                    let toJSON = function() {
+                        n++
+                        return f.call(this)
+                    }
+                    let p = wo.save({ id: 'a', ...own, toJSON })
+                    if (want instanceof RegExp) {
+                        assert.match(await rej(p), want)
+                        assert.deepEqual(evs.map((v) => [v[0], v[1]]), [['error', 'save']])
+                    }
+                    else {
+                        assert.deepEqual(await p, [want])
+                        assert.deepEqual(evs.map((v) => [v[0], v[1]]), want.ok === 1 ? [['change', 'save']] : [['error', 'save'], ['change', 'save']])
+                    }
+                    assert.equal(n, 1)
+                    assert.deepEqual(await wo.select(), [row])
+                })
+            }
+
+            //PAIRS, 同批兩筆同主鍵: [二筆之輸出, 各筆[nInserted, nModified, ok](主鍵已存在者, 不存在者), 其後之列]
+            let PAIRS = {
+                '後筆之輸出與前筆所存者相同': [[{ id: 'a', v: 7 }, { id: 'a', v: 7 }], [[0, 1, 1], [0, 0, 1]], [[1, 0, 1], [0, 0, 1]], { id: 'a', v: 7 }],
+                '後筆之輸出與前筆所存者不同': [[{ id: 'a', v: 7 }, { id: 'a', v: 8 }], [[0, 1, 1], [0, 1, 1]], [[1, 0, 1], [0, 1, 1]], { id: 'a', v: 8 }],
+                '前筆之輸出與現值相同': [[ROW, { id: 'a', v: 8 }], [[0, 0, 1], [0, 1, 1]], [[1, 0, 1], [0, 1, 1]], { id: 'a', v: 8 }],
+                '後筆之輸出沒有同一主鍵': [[{ id: 'a', v: 7 }, { id: 'b', v: 7 }], [[0, 1, 1], [0, 0, 0]], [[1, 0, 1], [0, 0, 0]], { id: 'a', v: 7 }],
+            }
+            for (let [name, [outs, wantUpd, wantNew, row]] of Object.entries(PAIRS)) {
+                for (let existed of [true, false]) {
+                    it(`同批兩筆同主鍵, 主鍵${existed ? '已存在' : '不存在'}: ${name}`, async function() {
+                        let { wo } = await store.mk()
+                        if (existed) {
+                            await wo.insert(ROW)
+                        }
+                        let ns = [0, 0]
+                        let mkOut = (out, i) => () => {
+                            ns[i]++
+                            return out
+                        }
+                        let r = await wo.save(outs.map((out, i) => ({ id: 'a', v: 1, toJSON: mkOut(out, i) })))
+                        assert.deepEqual(r.map((v) => [v.nInserted, v.nModified, v.ok]), existed ? wantUpd : wantNew)
+                        assert.deepEqual(ns, [1, 1])
+                        assert.deepEqual(await wo.select(), [row])
+                    })
+                }
+            }
+
+            it('對照: 類別原型上之toJSON不執行, 以自有欄位判定', async function() {
+                let { wo } = await store.mk()
+                await wo.insert({ id: 'a', v: 1 })
+                let n = 0
+                let mk = (v) => Object.assign(KINDS['類別實例'](() => {
+                    n++
+                    return { id: 'a', v: 9 }
+                }), { v })
+                assert.deepEqual(await wo.save(mk(1)), [same])
+                assert.deepEqual(await wo.save(mk(2)), [mod])
+                assert.deepEqual([n, await wo.select()], [0, [{ id: 'a', v: 2 }]])
+            })
+        })
+
         it('save同批同主鍵: 前筆須寫入而無法序列化者, 不論後筆是否取代其欄位, 皆以前筆之原錯誤整批拒絕, 資料庫不變', async function() {
             let cyc = {}
             cyc.self = cyc
