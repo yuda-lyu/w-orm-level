@@ -3,6 +3,7 @@ import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import getDiagSecrets from 'wsemi/src/getDiagSecrets.mjs'
+import maskDiagText from 'wsemi/src/maskDiagText.mjs'
 import getStoragePaths from '../src/getStoragePaths.mjs'
 
 
@@ -20,35 +21,64 @@ let fwd = (s) => s.replace(/\\/g, '/')
 
 describe('diaglog: getStoragePaths(paths宣告)', function() {
 
-    it('儲存位址與url各取原樣與以工作目錄解析之絕對路徑(正斜線), 去重, 長者在前不屬本函數之責', function() {
-        let cwd = fwd(process.cwd())
-        assert.deepStrictEqual(getStoragePaths('./_db', 'worm', 'users'), [
-            './_db/worm/users',
-            `${cwd}/_db/worm/users`,
-            './_db',
-            `${cwd}/_db`,
-        ])
-        assert.deepStrictEqual(getStoragePaths('../x/./y', 'a', 'b'), [
-            '../x/./y/a/b',
-            `${fwd(path.resolve(cwd, '../x/y/a/b'))}`,
-            '../x/./y',
-            `${fwd(path.resolve(cwd, '../x/y'))}`,
-        ])
-    })
+    //FORMS, 各種寫法之url: 相對、絕對、含.與..、連續與尾端之分隔字元、單一字元之名稱
+    let abs = path.resolve('./test/_tmp/x')
+    let FORMS = ['./_db', '_db', '_db/', 'a', '../x/./y', './a//b/', abs, fwd(abs), `${abs}/`, `${abs}/a1/../s`, `${abs}//s/`, `${abs}/./s`]
 
-    it('絕對路徑之url(磁碟機代號、根、反斜線)不另推導絕對形式', function() {
-        assert.deepStrictEqual(getStoragePaths('/abs/dir', 'w', 'c'), ['/abs/dir/w/c', '/abs/dir'])
-        assert.deepStrictEqual(getStoragePaths('D:/abs/dir', 'w', 'c'), ['D:/abs/dir/w/c', 'D:/abs/dir'])
-        assert.deepStrictEqual(getStoragePaths('D:\\abs\\dir', 'w', 'c'), ['D:\\abs\\dir/w/c', 'D:\\abs\\dir'])
-    })
-
-    it('過短或全為路徑符號之url(.、./、..)不推導絕對形式(其絕對形式即工作目錄, 列入會吞掉大量無關文字), 儲存位址本身仍列', function() {
-        let cwd = fwd(process.cwd())
-        for (let u of ['.', './', '..', '.\\']) {
+    it('url、url/db與url/db/cl三層, 各含原樣與正規化後之絕對路徑(兩者皆含去除尾端分隔字元者; 推導而得而只剩一段名稱者除外), 沒有重複與空字串', function() {
+        for (let u of FORMS) {
             let r = getStoragePaths(u, 'worm', 'users')
-            assert.ok(r.includes(`${u}/worm/users`), u)
-            assert.ok(!r.includes(cwd), `${u}: 不得列入工作目錄本身`)
-            assert.ok(!r.includes(fwd(path.resolve(cwd, '..'))), `${u}: 不得列入上層目錄本身`)
+            for (let v of [u, `${u}/worm`, `${u}/worm/users`]) {
+                assert.ok(r.includes(v), `${u}: 缺原樣${v}`)
+                for (let s of [v.replace(/[\\/]+$/, ''), path.normalize(v)]) {
+                    assert.strictEqual(r.includes(s), s === v || /[\\/]/.test(s), `${u}: ${s}`)
+                }
+                assert.ok(r.includes(path.resolve(v)), `${u}: 缺絕對路徑${path.resolve(v)}`)
+            }
+            assert.strictEqual(new Set(r).size, r.length, u)
+            assert.ok(!r.includes(''), u)
+        }
+        assert.ok(!getStoragePaths('/', 'w', 'c').includes(''), '根去除尾端分隔字元後為空字串, 不列')
+    })
+
+    it('沒有名稱之url(.、./、..、磁碟機代號)不列其絕對路徑(即工作目錄、其上層或磁碟根, 列入會吞掉大量無關文字), 其下之兩層仍列', function() {
+        let cwd = process.cwd()
+        for (let u of ['.', './', '..', '../', '.\\', ' ', ...(path.sep === '\\' ? ['C:', 'C:/', 'c:', '..\\..'] : [])]) {
+            let r = getStoragePaths(u, 'worm', 'users')
+            for (let v of [`${u}/worm`, `${u}/worm/users`]) {
+                assert.ok(r.includes(v), u)
+                assert.ok(r.includes(path.resolve(v)), u)
+            }
+            for (let p of [cwd, path.resolve(cwd, '..'), path.resolve(cwd, '../..'), path.parse(cwd).root, path.resolve(u)].filter((v) => v !== path.normalize(u))) { //所給者本身即為根(C:/)時照列
+                assert.ok(!r.includes(p) && !r.includes(fwd(p)), `${u}: 不得列入${p}`)
+            }
+        }
+    })
+
+    it('url以一段名稱表示者(./data、data/), 該名稱單獨出現時不遮, 其下之各層與絕對路徑照遮', function() {
+        for (let u of ['./data', 'data/', './data/', '.\\data'].filter((v) => path.sep === '\\' || !v.includes('\\'))) {
+            let ss = getDiagSecrets({ paths: getStoragePaths(u, 'worm', 'users') })
+            assert.strictEqual(maskDiagText('invalid data: must be a readable value', ss), 'invalid data: must be a readable value', u)
+            for (let p of [path.normalize('data/worm/users'), 'data/worm', path.resolve('data'), path.resolve('data/worm/users')]) {
+                assert.ok(!maskDiagText(`IO error: ${p}`, ss).includes('data'), `${u}: ${p}`)
+            }
+        }
+    })
+
+    it('取不到工作目錄者不拋錯, 仍列原樣與正規化之寫法', function() {
+        let orig = process.cwd
+        let r = null
+        process.cwd = () => {
+            throw new Error('ENOENT: no such file or directory, uv_cwd')
+        }
+        try {
+            r = getStoragePaths('./_db', 'worm', 'users')
+        }
+        finally {
+            process.cwd = orig
+        }
+        for (let v of ['./_db', './_db/worm', './_db/worm/users', path.normalize('./_db/worm/users')]) {
+            assert.ok(r.includes(v), v)
         }
     })
 
@@ -79,7 +109,7 @@ describe('diaglog: 單一出口掃描(規則①, D1單一實作)', function() {
 
     let files = fs.readdirSync(dirSrc).filter((fn) => fn.endsWith('.mjs') || fn.endsWith('.js'))
 
-    //輸出類(任何檔皆不得出現)與環境類(僅getStoragePaths.mjs取工作目錄得出現)
+    //輸出類與環境類(任何檔皆不得出現)
     let reOut = [/\bconsole\b/, /\bstdout\b/, /\bstderr\b/, /\bemitWarning\b/, /\brequire\b/, /\bimport\s*\(/]
     let reEnv = [/\bprocess\b/, /\bglobalThis\b/, /\bglobal\b/]
 
@@ -94,7 +124,7 @@ describe('diaglog: 單一出口掃描(規則①, D1單一實作)', function() {
         assert.ok(!/\bfunction\s+(maskText|cpMask|getBriefErr|getSecrets|maskErr|cpDetail|swallow)\b/.test(code))
     })
 
-    it('src不得出現console、stdout、stderr、emitWarning、require、動態import之實際用法(註解不計; 含console?.log、別名與括號存取); process、globalThis、global僅getStoragePaths.mjs得出現且只用於取工作目錄, 另hasRows.mjs與hideAccessors.mjs之globalThis只用於以名稱取同名之全域類別', function() {
+    it('src不得出現console、stdout、stderr、emitWarning、require、動態import之實際用法(註解不計; 含console?.log、別名與括號存取); process、globalThis、global亦不得出現, 唯hasRows.mjs與hideAccessors.mjs之globalThis只用於以名稱取同名之全域類別', function() {
         let bad = []
         let classUses = {
             'hasRows.mjs': ['Object.getOwnPropertyDescriptor(globalThis, name)?.enumerable === false && globalThis[name] === C'],
@@ -107,19 +137,14 @@ describe('diaglog: 單一出口掃描(規則①, D1單一實作)', function() {
                     bad.push(`${fn}: ${re}`)
                 }
             }
-            if (fn !== 'getStoragePaths.mjs') {
-                let codeEnv = (classUses[fn] ?? []).reduce((s, use) => s.replace(use, ''), code)
-                for (let re of reEnv) {
-                    if (re.test(codeEnv)) {
-                        bad.push(`${fn}: ${re}`)
-                    }
+            let codeEnv = (classUses[fn] ?? []).reduce((s, use) => s.replace(use, ''), code)
+            for (let re of reEnv) {
+                if (re.test(codeEnv)) {
+                    bad.push(`${fn}: ${re}`)
                 }
             }
         }
         assert.deepStrictEqual(bad, [])
-        let code = strip(fs.readFileSync(path.join(dirSrc, 'getStoragePaths.mjs'), 'utf8'))
-        let uses = code.match(/\b(process|globalThis|global)\b[^\n]*/g) || []
-        assert.deepStrictEqual(uses.map((s) => s.trim()), ['globalThis.process.cwd())']) //cwd = String(globalThis.process.cwd())
     })
 
     it('掃描非空轉: 掃描器對各種直接輸出寫法皆命中, 註解不計', function() {

@@ -5,7 +5,7 @@
 ## R-FIND-01 條件(find)之入口檢核
 
 - 狀態: 已套(2026-10-17,第 33 項批 1;外審處置見 `run02-實作報告.md`(主控任務 20261017093849)).
-- 單一擁有者: `procFind`(`:307`,`select` `:475`、`delAll` `:1296` 於 `serialize` 佇列之外呼叫)、轉譯層 `isoFind`(`:256`,Date 範圍檢核見 R-FIND-02)與 select/delAll 共用之逐筆判定 `mkMatch`(`:296`,含 `hasProtoName` `:278`).(行號為 2026-10-19 第 2 次執行〔R-DATE-01〕後現況.)共用規則與契約案例表之單一擁有者為 wsemi(`src/cvOrmFind.mjs`、`src/_cvOrmFindCases.mjs`,wsemi ≥ 1.9.19,其帳本 R-FIND-01);本套件**不得**自行放寬運算子或欄名,亦不得把後端專屬限制搬入共用函數,不傳 `opt`(`$in` 上限即共用預設 10000).
+- 單一擁有者: `procFind`(`:307`,`select` `:475`、`delAll` `:1296` 於 `serialize` 佇列之外呼叫)、轉譯層 `isoFind`(`:256`,Date 範圍檢核見 R-FIND-02)與 select/delAll 共用之逐筆判定 `mkMatch`(`:296`).(行號為 2026-10-19 第 2 次執行〔R-DATE-01〕後現況.)共用規則與契約案例表之單一擁有者為 wsemi(`src/cvOrmFind.mjs`、`src/_cvOrmFindCases.mjs`,wsemi ≥ 1.9.19,其帳本 R-FIND-01);本套件**不得**自行放寬運算子或欄名,亦不得把後端專屬限制搬入共用函數,不傳 `opt`(`$in` 上限即共用預設 10000).
 - 規則:
   1. 入口順序: closed(`isClosed` → `procClosed`)→ find 檢核(`procFind`)→ `serialize` 佇列 → 讀取.檢核置於佇列**之外**,失敗者發出 `error` 事件(reject 之前恰一次)後直接 reject(`Promise.reject`),訊息原樣(`invalid find: <原因> at [<路徑>]`),不發 `change`,不占用佇列、不等候先前排入之操作,不讀取、不刪除.
   2. 檢核所回傳之全新 null 原型複本為其後**唯一**使用之條件: `selectCore(fc)`、`delAllCore(fc)` 內之 `mkMatch(複本)` 與錯誤訊息皆用複本(Core 之參數名仍為 `find`,即檢核後之複本),不再讀呼叫端之 `find`;`select` 以 `ltdt.filter(mkMatch(複本))`,與原 `q.find(ltdt).all()` 等價(mingo 之 `find` 即以 `test` 過濾);複本無自有鍵(`Reflect.ownKeys(find).length === 0`,即未給、`undefined`、`{}`)走「全部」分支.已移除 `iseobj(find)` 之分支判斷.
@@ -13,8 +13,8 @@
   4. `select` 與 `delAll` 經同一檢核、同一規則(系列最低要求①).
   5. `useCache` 已填入快取時,壞條件仍 reject,合法條件亦只用複本.
   6. 本套件屬 MongoDB 式族(`$ne: x`、`$nin` 含 null 與缺欄之列,`$ne: null` 排除之),命中集合取案例表 `ids.mongo`.
-  7. **欄名同於 `Object.prototype` 成員**(`constructor`、`toString`、`hasOwnProperty`、`valueOf` 等,白名單內合法): mingo 7.2.4 以屬性存取取值,其原型成員過濾因 `new Set(….find(...))` 之筆誤(應為 `filter`)失效,數據無此自有欄位時取到繼承之函數而非缺欄,使 `{constructor:null}` 無命中、`{constructor:{$ne:null}}` 命中全部而 delAll 刪光(修前即如此).`hasProtoName` 判定複本之欄名(含 `$and/$or` 內子條件)是否屬 `Object.prototype` 成員,是者 `mkMatch` 改以 null 原型淺複本判定(命中者仍回傳原數據),否者直接 `q.test(v)`.
-- 盤點指令: Grep `src/WOrmLevel.mjs` 搜 `cvOrmFind\(|procFind\(|mkMatch\(|new Query\(|iseobj\(find\)|isoFind\(|hasProtoName\(`.預期: `cvOrmFind(` 1 處(procFind 內)、`procFind(` 2 處呼叫(select、delAll)+1 定義、`mkMatch(` 定義 1 + 呼叫 2(皆在 Core 內傳複本)、`new Query(` 1 處(mkMatch 內)、`iseobj(find)` 0 處.
+  7. **欄名同於 `Object.prototype` 成員**(`constructor`、`toString`、`hasOwnProperty`、`valueOf` 等,白名單內合法): 數據無此自有欄位者視為缺欄(`{constructor:null}` 命中、`{constructor:{$ne:null}}` 不命中),不取到繼承之函數.由 mingo 處理(下限 `^7.2.8`),本套件不另寫防護(2026-10 因 mingo 7.2.4 之缺陷所加之 `hasProtoName` 與 null 原型複本,2027-01-02 移除);調低 mingo 下限者須先重跑下列測試之〈原型成員欄名〉各案.
+- 盤點指令: Grep `src/WOrmLevel.mjs` 搜 `cvOrmFind\(|procFind\(|mkMatch\(|new Query\(|iseobj\(find\)|isoFind\(|hasProtoName\(`.預期: `cvOrmFind(` 1 處(procFind 內)、`procFind(` 2 處呼叫(select、delAll)+1 定義、`mkMatch(` 定義 1 + 呼叫 2(皆在 Core 內傳複本)、`new Query(` 1 處(mkMatch 內)、`iseobj(find)`、`hasProtoName(` 0 處.
 - 站點全集與判準: `select` `:475`(檢核)、`:435`(判定)已套;`delAll` `:1296`(檢核)、`:1222`(判定)已套;`selectCore`/`delAllCore` 只收複本(`:419`、`:1205`);其餘函數不接受 find(不適用).
 - 軸(測試輸入空間): 案例表 241 案 × {select, delAll} ×(REJ 案: 訊息**逐字等於** `cvOrmFind` 直接給出者、error 事件恰一次且先於 reject、不發 change(只計本函數之 change)、資料不變; OK/ALL 案: 命中集合、刪除集合 = select 命中集合、`n`/`nDeleted`)+ 複本(翻轉讀值之 Proxy ×{頂層, `$or` 內, 運算子物件內}×{select, delAll}; 熱快取×{select, delAll}; `ownKeys` 第 1 次回 `['g']` 其後回 `[]` 之 Proxy;呼叫端物件含 Date 不被改動)+ Date(`$eq $ne $gt $lt $lte $in $nin`、`$or`、`$and`、範圍,含完整 `{n,nDeleted,ok}`)+ 原型成員欄名(14 種條件 × {select, delAll} + 對照組)+ 時序(已關閉先於檢核;關閉進行中先於檢核;檢核途中被關閉仍為 invalid find;檢核先於讀取,以無法解碼之紀錄驗證;壞條件於先前排入之 `insertBulk` 完成前即 reject,證明檢核在佇列之外;`useCache`).
 - 測試: `test/unit-find-whitelist.test.mjs`(286 案).單檔指令: `npx mocha --no-parallel test/unit-find-whitelist.test.mjs --timeout 180000`.

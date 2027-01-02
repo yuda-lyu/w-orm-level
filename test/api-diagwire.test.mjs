@@ -384,6 +384,39 @@ describe('api-diagwire', function() {
             await wo.close()
         })
 
+        //真實之LevelDB鎖定錯誤: 其訊息所載為後端正規化後之路徑, 與使用端所給之寫法不同者亦須遮去, 且只剩***而不留檔層之db與cl
+        let base = path.resolve(dirBase)
+        for (let [name, mkUrl] of [
+            ['相對路徑', (k) => `${dirBase}/lock${k}`],
+            ['絕對路徑', (k) => `${base}/lock${k}`],
+            ['含..之絕對路徑', (k) => `${base}/a1/../lock${k}`],
+            ['含.之絕對路徑', (k) => `${base}/./lock${k}`],
+            ['含連續與尾端分隔字元之絕對路徑', (k) => `${base}//lock${k}/`],
+        ]) {
+            it(`${name}: 訂閱函數轉拋同一資料夾之鎖定錯誤, funLog細節不含儲存路徑`, async function() {
+                let got = []
+                let url = mkUrl(n++)
+                let wo = WOrm({ url, db: 'worm', cl: 'users', funLog: (...a) => got.push(a) })
+                opened.push(wo)
+                await wo.insert({ id: 'a' })
+
+                //同一資料夾已由wo開啟, 另行開啟必得鎖定錯誤
+                let errLock = await new Level(path.resolve(url, 'worm', 'users')).open().then(() => null, (err) => err.cause)
+                let fd = path.basename(path.resolve(url))
+                assert.ok(errLock.message.includes(fd) && /LOCK/.test(errLock.message), errLock.message) //對照: 原訊息含儲存路徑
+                wo.on('change', () => {
+                    throw errLock
+                })
+                await wo.insert({ id: 'b' })
+                assert.strictEqual(got.length, 1)
+                assert.strictEqual(got[0][0], 'change handler threw')
+                assert.ok(/LockFile \*\*\*[\\/]LOCK/.test(got[0][2].message), got[0][2].message)
+                let all = dumpAll(got)
+                assert.ok(!all.includes(fd) && !all.includes('users'), all)
+                await wo.close()
+            })
+        }
+
     })
 
 

@@ -296,6 +296,22 @@ describe('date-write', function() {
             let out = await ob.run(() => entry.call(wo, [{ id: 'p0', t: d }]))
             chkRej(out, entry, expectMsg('data[0].t.extra'))
         })
+        //無效Date亦為日期節點: 依其JSON序列化之結果判定, 自有屬性不輸出故不檢
+        it(`should judge an invalid Date by what JSON gives, not by its own properties, for ${entry.name}`, async function() {
+            await reset(entry)
+            let d = D(NaN)
+            d.toJSON = () => '-271821-04-20T00:00:00.000Z'
+            let out = await ob.run(() => entry.call(wo, { id: 'p0', t: d }))
+            chkRej(out, entry, expectMsg('data[0].t'))
+
+            let d2 = D(NaN)
+            d2.extra = D(MS.big)
+            let out2 = await ob.run(() => entry.call(wo, { id: 'p0', t: d2 }))
+            assert.strict.equal(out2.ok, true, `should resolve but got: ${out2.err}`)
+            if (entry.writes) {
+                assert.strict.equal((await wo.selectByPk('p0')).t, null)
+            }
+        })
         it(`should store what own toISOString/toJSON give when it is an in-range string or not a string for ${entry.name}`, async function() {
             await reset(entry)
             let d1 = D(MS.big)
@@ -480,6 +496,12 @@ describe('date-write', function() {
         { name: 'with bracket', key: 'a]b', seg: '["a]b"]' },
         { name: 'with double quote', key: 'a"b', seg: '["a\\"b"]' },
         { name: 'with newline', key: 'a\nb', seg: '["a\\nb"]' },
+        //JSON字串不跳脫之控制、格式與行分隔字元: 換為?, 使訊息不致重排、隱藏內容或換行(規格〈診斷輸出與遮罩〉)
+        { name: 'with U+202E (right-to-left override)', key: 'a\u202eb', seg: '["a?b"]' },
+        { name: 'with U+200B (zero width space)', key: 'a\u200bb', seg: '["a?b"]' },
+        { name: 'with U+2028 (line separator)', key: 'a\u2028b', seg: '["a?b"]' },
+        { name: 'with U+0085 (next line)', key: 'a\u0085b', seg: '["a?b"]' },
+        { name: 'with U+202E beyond 30 chars', key: `${'k'.repeat(29)}\u202e${'k'.repeat(5)}`, seg: `["${'k'.repeat(29)}?..."]` },
         { name: 'empty', key: '', seg: '[""]' },
         { name: 'lone surrogate', key: 'a\ud800b', seg: '["a\\ud800b"]' },
         { name: 'identifier of 30 chars', key: 'k'.repeat(30), seg: `.${'k'.repeat(30)}` },

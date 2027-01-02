@@ -258,7 +258,7 @@ change handler threw { mode: 'insert', errType: 'Error' }
 
 - `mode`：操作別。`errType`：拋出值的型別(`string`、`number`、`undefined`、`null`、`object`、`function`…)；拋出值為原生 `Error` 時為其類別名稱，僅內建錯誤類別名(`Error`、`TypeError`、`RangeError`…)照列，使用端自訂的子類別一律列為 `Error`；偵測得到 `Proxy` 者(Node 的 `util.types`)列為 `Proxy` 且不讀取其任何屬性。`errCode`：僅當拋出值的**自有資料屬性** `code` 為 `wsemi` 明列的機器代碼(系統錯誤名稱如 `ENOENT`、`E2BIG`，Node 常見代碼，及本套件宣告的後端代碼 `LEVEL_DATABASE_NOT_OPEN` 等 `LEVEL_xxx`)時列出；整數與未明列者不列。
 - 不含資料值、主鍵、使用者識別、錯誤訊息、堆疊與路徑；摘要與拷貝皆不執行拋出值上的存取器。
-- **資料庫位置視同連線字串**：`opt.url`、`opt.db`、`opt.cl` 組成的儲存位址(及其絕對路徑、正反斜線形式)與 `opt.url`，不進預設輸出(預設不含細節)；`logDetail` 與 `funLog` 的細節中若出現(例如後端 I/O 錯誤訊息 `IO error: <位址>/000005.ldb` 經訂閱函數轉拋)，屬性值、屬性鍵、Symbol 描述與堆疊內的該段皆以 `***` 取代。`db`、`cl` 單獨(如 `worm`、`test`)與短於 3 字元或全為路徑符號的 `url`(如 `.`)不單獨遮罩。本套件沒有帳密選項。建構函式拋出的訊息(`invalid opt.url: string contains lone surrogate` 等)為固定詞彙，不回顯值。
+- **資料庫位置視同連線字串**：`opt.url`、`opt.db`、`opt.cl` 組成的儲存位址、`<url>/<db>` 與 `opt.url`(及各自正規化後之形式、絕對路徑、正反斜線形式)，不進預設輸出(預設不含細節)；`logDetail` 與 `funLog` 的細節中若出現(例如後端 I/O 錯誤訊息 `IO error: <位址>/000005.ldb` 經訂閱函數轉拋)，屬性值、屬性鍵、Symbol 描述與堆疊內的該段皆以 `***` 取代。`db`、`cl` 單獨(如 `worm`、`test`)與短於 3 字元或全為路徑符號的 `url`(如 `.`)不單獨遮罩。本套件沒有帳密選項。建構函式拋出的訊息(`invalid opt.url: string contains lone surrogate` 等)為固定詞彙，不回顯值。
 - 遮罩拷貝(`wsemi` 的 `maskDiagCopy`)：純物件、類別實例、陣列、`Error`(含 `message`、`stack`、`cause`、`name`)、`Date`、`Map`、`Set` 複製為內建原型的副本(`Map`、`Set`、`Error` 保持型別，供 console 閱讀)；函數、`Proxy`、二進位資料、`RegExp`、存取器等以標記字串代替，深度超過 8 或節點超過 5000 者以 `[Truncated]` 代替；名為 `password`、`token`、`authorization`、`api-key` 等憑證鍵名的值整體以 `***` 取代。
 - 診斷輸出自身拋錯被吞下，不使操作拋錯：取細節拋錯時細節改為 `(unprintable)`(`logDetail` 即輸出 `console.log(標籤, '(unprintable)')`)；`console.log` 每次診斷恰呼叫一次，其本身拋錯即放棄該次輸出，不再補寫。
 - `resolve`／`reject` 的內容、事件參數與發出時機不受任何診斷選項影響(外來錯誤含憑證時的遮罩見下節)。
@@ -284,6 +284,10 @@ let wo2 = WOrm({ url: './_db', db: 'worm', cl: 'users', funLog: (label, safe, de
 
 原本被接受或被靜默放行之條件，現改為 reject，不設過渡期。
 
+- 變更(錯誤訊息，晚於 1.0.120，不提供相容選項)：
+  1. `error` 事件之訊息與逐筆 `err`：拋出之值取不到訊息者(如你的 `toJSON` 拋出 `new Error('')`、空字串、`null`、`undefined`)，原本為 `Error`、空字串、`null` 或 `undefined`；現為 `unknown error`。拋出物件而沒有 `message` 者，原本為 `[object Object]`；現為其 JSON 文字，如 `{"code":"X"}`。`reject` 之值不變。以訊息文字判斷者，改依 `reject` 之值判斷。
+  2. `Date` 範圍外之拒絕訊息，所指之鍵含不可見或會改變顯示次序之字元者(U+0085、U+200B、U+202E、U+2028 等)：原本原樣列出；現以 `?` 代之。
+  3. 診斷輸出之細節(`logDetail`、`funLog`)：`opt.url` 含 `..`、`.` 或連續之分隔字元者，原本後端訊息內正規化後之位置未遮；現以 `***` 取代，`<url>/<db>` 一層亦同。
 - 變更(帶 `toJSON` 之列與工作目錄，晚於 1.0.119，不提供相容選項；現行規則見上文〈`save` 之更新與比對〉、〈儲存位置之設定〉)：
   1. `save` 更新既有之列而該列自有 `toJSON` 函數者：原本輸出與庫內相同時仍寫入並回 `nModified: 1`，且 `toJSON` 執行 2 次；現不寫入而回 `nModified: 0`，且只執行 1 次。以 `nModified` 計數者留意。
   2. `opt.url` 為相對路徑者(含預設)，建構後、開庫完成前切換工作目錄：原本資料庫建在切換後之工作目錄；現一律以建構當時之工作目錄為準。須以切換後之工作目錄為準者，改為切換後才建構，或給絕對路徑。
